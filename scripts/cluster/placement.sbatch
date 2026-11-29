@@ -27,6 +27,10 @@
 #   EPISODES_PER_TASK=4 SEED_FILE=data/runs/placement/high_mu/seeds.txt TASK=far CONDITIONS="true_eta none nominal_eta farthest_eta" OUT=data/runs/placement/high_mu/far sbatch -a 0-29 scripts/cluster/placement.sbatch
 # Confirmatory one-probe test (far task, 90 new seeds from 98000, 3 conditions):
 #   EPISODES_PER_TASK=4 SEED0=98000 N_SEEDS=90 TASK=far CONDITIONS="none learned:1 random:1" OUT=data/runs/placement/confirm_one_probe/far sbatch -a 0-67 scripts/cluster/placement.sbatch
+# No-probing baseline on the probing seeds, recording the filter's estimate
+# after every push (the headroom records predate per-push logging):
+#   EPISODES_PER_TASK=4 TASK=near CONDITIONS="none" OUT=data/runs/placement/probing_baseline/near sbatch -a 0-7 scripts/cluster/placement.sbatch
+#   EPISODES_PER_TASK=4 TASK=far CONDITIONS="none" OUT=data/runs/placement/probing_baseline/far sbatch -a 0-7 scripts/cluster/placement.sbatch
 # Full run (30 seeds x 17 conditions = 510 tasks):
 #   sbatch -a 0-509%64 scripts/cluster/placement.sbatch
 #
