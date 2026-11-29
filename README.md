@@ -42,7 +42,8 @@ nodes). Download the trained models into `data/models/` (see Data layout). Batch
 | Folder | In git | Contents |
 | --- | --- | --- |
 | `data/reference/` | yes | inputs that are costly to regenerate: recorded truth-sim trials, the fitted tip-path family |
-| `data/results/` | yes | results the report cites: replay reports, transfer and placement runs, PPO training curve and evaluation, surrogate logs |
+| `data/runs/` | yes | simulation and training outputs the report cites: replay reports, transfer and placement episode records, PPO training curve, surrogate logs; written once |
+| `data/analysis/` | yes | tables and figures derived from `data/runs/`, one folder per topic, each with a `<script>.provenance.json` (command, inputs, outputs, commit); safe to regenerate |
 | `data/models/` | no (GitHub release) | trained surrogate ensemble and PPO policy |
 | `data/work/` | no | regenerable intermediates: surrogate shards, PPO checkpoints, caches |
 
@@ -96,7 +97,7 @@ To save a push-by-push belief figure:
 # Run one headless episode in Drake and save the belief after each push
 uv run python -m scripts.plot_belief record --seed 123 --pushes 3 --out data/work/belief_seed123.npz
 # Plot it (numpy and matplotlib only)
-uv run python -m scripts.plot_belief plot data/work/belief_seed123.npz --out docs/figures/belief_seed123.png
+uv run python -m scripts.plot_belief plot data/work/belief_seed123.npz --out data/analysis/belief/belief_seed123.png
 ```
 
 ### Place the block with MPC
@@ -123,7 +124,7 @@ of each MPC push as a yellow one.
 
 ```sh
 # Random probing only (no trained assets needed)
-uv run python main.py evaluate --random-only --push-budget 3 --episodes 4 --seed 70000 --out data/results/random_report.json
+uv run python main.py evaluate --random-only --push-budget 3 --episodes 4 --seed 70000 --out data/runs/random_report.json
 # Trained policy vs random probing on the same episodes
 uv run python main.py evaluate
 uv run python main.py evaluation-report
@@ -134,9 +135,9 @@ uv run python main.py demo
 To score a trained policy in the surrogate world and see which pushes it chooses:
 
 ```sh
-uv run python -m scripts.evaluate_policy --out data/results/ppo_evaluation
-# Redraw behaviour.png and push_choices.png from the saved episodes
-uv run python -m scripts.evaluate_policy --out data/results/ppo_evaluation --from-json
+uv run python -m scripts.evaluate_policy
+# Rescore the saved episodes (data/runs/ppo_evaluation) without running them
+uv run python -m scripts.evaluate_policy --from-json
 ```
 
 Each `evaluate` episode runs, on identical conditions in the Drake truth sim,
@@ -151,14 +152,14 @@ policy choosing which pushes; `--fixed-pushes` does the same for
 error, paired t-test and Wilcoxon signed-rank p-values) with:
 
 ```sh
-uv run python -m scripts.merge_evaluations data/results/transfer/episode_*.json --out data/results/transfer/summary.json
+uv run python -m scripts.merge_evaluations data/runs/transfer/episode_*.json --out data/analysis/transfer/summary.json
 ```
 
 ### Probing before placement
 
 ```sh
 # One placement episode: 3 learned probes, then MPC (Drake truth and filter)
-uv run python main.py placement-eval --seed 95000 --condition learned:3 --out data/results/placement/95000_learned_3.json
+uv run python main.py placement-eval --seed 95000 --condition learned:3 --out data/work/95000_learned_3.json
 ```
 
 Conditions are `true_eta` (MPC with the true parameters), `none` (no
@@ -181,27 +182,37 @@ for consecutive seeds or a `SEED_FILE`; its header lists the submissions.
 Pick seeds by true friction with:
 
 ```sh
-uv run python -m scripts.select_seeds --max-mu 0.3 --start 96000 --count 30 --out data/results/low_mu/seeds.txt
+uv run python -m scripts.select_seeds --max-mu 0.3 --start 96000 --count 30 --out data/runs/placement/low_mu/seeds.txt
 ```
 
-Score the records with the command below. It writes `summary.json`,
-`success.png` (success by push budget at tolerances 0.5 cm/5°, 1 cm/10° and
-2 cm/20°) and `paired.png` (per seed, the pushes saved by knowing η: the MPC
-with η unknown, condition `none`, planning with the filter's estimate, against
-the MPC with η known, `true_eta`; neither condition probes):
+Score the records into CSV tables (result sets, success by tolerance and push
+budget, episode outcomes, paired placement comparisons with Wilcoxon and exact
+McNemar tests, and the filter's error after each push, unpaired and paired).
+With no `--set`, the script reads the default sets listed in it (the near and far
+task runs, low and high friction, and the confirmatory run); `--set NAME FOLDER...`
+names a set of record folders instead. The tables go to `data/analysis/placement/`:
 
 ```sh
-uv run python -m scripts.summarize_placement data/results/headroom/near data/results/headroom/far --out data/results/headroom
+uv run python -m scripts.summarize_placement
+```
+
+The figures are made separately: `success.png` (success by push budget at
+tolerances 0.5 cm/5°, 1 cm/10° and 2 cm/20°) and `paired.png` (per seed, the
+pushes saved by knowing η: each other η source against the MPC with η known,
+`true_eta`), in the same folder:
+
+```sh
+uv run python -m scripts.plot_placement --set near data/runs/placement/headroom/near --set far data/runs/placement/headroom/far
 ```
 
 ### Check the arm motion
 
 ```sh
 # Random pushes: transfer clearance, joint speeds, tracking, release
-uv run python -m scripts.diagnose_motion --seed 123 --pushes 2 --out data/results/motion/motion.json
+uv run python -m scripts.diagnose_motion --seed 123 --pushes 2 --out data/runs/motion/motion.json
 # The validation push sets, with a Meshcat replay to open in a browser
-uv run python -m scripts.diagnose_motion --plan scripts/motion_plans/extremes.json --friction 0.1 --out data/results/motion/extremes_mu01.json --html data/work/extremes_mu01.html
-uv run python -m scripts.diagnose_motion --plan scripts/motion_plans/stress.json --out data/results/motion/stress.json
+uv run python -m scripts.diagnose_motion --plan scripts/motion_plans/extremes.json --friction 0.1 --out data/runs/motion/extremes_mu01.json --html data/work/extremes_mu01.html
+uv run python -m scripts.diagnose_motion --plan scripts/motion_plans/stress.json --out data/runs/motion/stress.json
 ```
 
 A plan file lists pushes by side index (0–7 counterclockwise around the outline,
@@ -220,9 +231,9 @@ moves after the measurement ends.
 ### Compare how informative pushes are
 
 ```sh
-uv run python -m scripts.push_informativeness --out data/results/push_informativeness.json
+uv run python -m scripts.push_informativeness --out data/runs/push_informativeness.json
 # Plot saved results without re-simulating
-uv run python -m scripts.push_informativeness --from-json data/results/push_informativeness.json --plot docs/figures
+uv run python -m scripts.push_informativeness --from-json data/runs/push_informativeness.json --plot data/analysis/push_informativeness
 ```
 
 For every contact on the MPC grid, at matched push distances (1.5, 4.5, and
@@ -237,7 +248,7 @@ Planning-only, about 3 minutes on 12 workers.
 ### Where the block can be pushed
 
 ```sh
-uv run python -m scripts.plot_reach --out docs/figures/reach.png
+uv run python -m scripts.plot_reach
 ```
 
 For each block position on the table, the share of the 396 lattice pushes
@@ -248,7 +259,7 @@ About 30 s.
 ### Check the prediction model against the truth sim
 
 ```sh
-uv run python -m scripts.model_bias --out data/results/model_bias.npz
+uv run python -m scripts.model_bias --out data/runs/model_bias.npz
 ```
 
 Re-predicts every recorded replay push at the true parameters (at the model's
@@ -263,7 +274,7 @@ per measurement component, and the friction each trial's pushes favour. About
 | --- | --- |
 | `calibrate` | Measures the estimator's prediction-error covariance R from truth-simulation pushes and prints the constant for `estimator.CALIBRATED_R` |
 | `record-trials` | Records multi-push trials in the truth simulation to `data/reference/replay_trials.npz` |
-| `replay` | Scores the estimator on recorded trials and writes `data/results/replay_report.json`; `--save-predictions` caches the grid predictions so `--load-predictions` can rescore them (for example with another `--subcells`) in seconds |
+| `replay` | Scores the estimator on recorded trials and writes `data/runs/replay_report.json`; `--save-predictions` caches the grid predictions so `--load-predictions` can rescore them (for example with another `--subcells`) in seconds |
 | `calibrate-path-family` | Fits how the arm's executed tip path deviates from the commanded one, from recorded trials |
 | `gen-surrogate-data` | Generates one shard of surrogate training data from the Drake prediction model, with pushes drawn uniformly from the push space (about 10 samples/s on 12 workers); give each shard its own `--seed` and `--out` |
 | `train-surrogate` | Trains the surrogate's MLP ensemble on one or more shards (`--dataset a.npz b.npz ...`); `--device cuda` trains on the GPU |
@@ -293,7 +304,8 @@ per measurement component, and the friction each trial's pushes favour. About
 | `scripts/evaluate_policy.py` | Trained policy against random probing on paired surrogate episodes: errors, push counts, and the speeds, distances and directions it chooses |
 | `scripts/plot_belief.py` | Push-by-push belief figure |
 | `scripts/cluster/` | Slurm batch scripts for the Engaging cluster (PPO training, Drake transfer evaluation) |
-| `scripts/summarize_placement.py` | Placement records scored by tolerance and push budget, and the paired gap between conditions |
+| `scripts/summarize_placement.py` | Placement records scored into CSV tables: success by tolerance and push budget, paired comparisons, estimation error per push |
+| `scripts/plot_placement.py` | Placement figures: success by push budget, and pushes saved by knowing η |
 | `scripts/select_seeds.py` | Episode seeds whose true friction lies in a range, for targeted placement runs |
 | `scripts/merge_evaluations.py` | Paired statistics over per-episode evaluation reports |
 

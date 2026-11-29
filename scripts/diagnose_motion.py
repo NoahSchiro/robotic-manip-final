@@ -559,7 +559,7 @@ def main() -> None:
     )
     parser.add_argument("--yaw", type=float)
     parser.add_argument(
-        "--out", type=Path, default=paths.RESULTS / "motion" / "motion_diagnostic.json"
+        "--out", type=Path, default=paths.RUNS / "motion" / "motion_diagnostic.json"
     )
     parser.add_argument(
         "--html", type=Path, help="save a static Meshcat replay of the run here"

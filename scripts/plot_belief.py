@@ -1,7 +1,7 @@
 """Record one probing episode's belief and plot how it sharpens push by push.
 
     uv run python -m scripts.plot_belief record --seed 123 --pushes 3 --out data/work/belief_seed123.npz
-    uv run python -m scripts.plot_belief plot data/work/belief_seed123.npz --out docs/figures/belief_seed123.png
+    uv run python -m scripts.plot_belief plot data/work/belief_seed123.npz --out data/analysis/belief/belief_seed123.png
 
 `record` runs the truth sim and the Drake prediction model.  `plot` reads only
 the .npz and uses numpy, matplotlib and the outline geometry in
@@ -26,7 +26,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon
 
 from src import paths
-from src.provenance import git_state
+from src.provenance import git_state, write_provenance
 from src.world.geometry import SurfacePart, outline_vertices
 
 if TYPE_CHECKING:
@@ -607,6 +607,7 @@ def main(argv: list[str] | None = None) -> int:
         save_record(args.out, record_episode(args))
     else:
         plot_record(load_record(args.record), args.out)
+        write_provenance(args.out.parent, "plot_belief", [args.record], [args.out])
     print(f"wrote {args.out}")
     return 0
 

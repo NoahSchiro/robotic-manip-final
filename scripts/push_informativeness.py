@@ -8,9 +8,9 @@ separation is the Mahalanobis distance between the two under CALIBRATED_R
 (about 1 or more: one push noticeably shifts the belief).  Planning-only; no
 truth simulation.
 
-    uv run python -m scripts.push_informativeness --out data/results/push_informativeness.json
+    uv run python -m scripts.push_informativeness --out data/runs/push_informativeness.json
     # Plot saved results without re-simulating
-    uv run python -m scripts.push_informativeness --from-json data/results/push_informativeness.json --plot docs/figures
+    uv run python -m scripts.push_informativeness --from-json data/runs/push_informativeness.json --plot data/analysis/push_informativeness
 """
 
 import argparse
@@ -29,6 +29,7 @@ from src.estimation.dynamics import DrakePushModel
 from src.estimation.estimator import CALIBRATED_R
 from src.estimation.params import Eta
 from src.experiment import push_model_config, reference_object
+from src.provenance import write_provenance
 from src.surrogate.model import nominal_tip_path
 from src.world.action import Action
 from src.world.geometry import SurfaceNormal
@@ -386,7 +387,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--workers", type=int, default=12)
     parser.add_argument(
-        "--out", type=Path, default=paths.RESULTS / "push_informativeness.json"
+        "--out", type=Path, default=paths.RUNS / "push_informativeness.json"
     )
     parser.add_argument(
         "--from-json", type=Path, help="reuse saved results instead of simulating"
@@ -425,6 +426,12 @@ def main() -> None:
         contact_map = args.plot / "push_informativeness_contacts.png"
         plot_contact_maps(contacts, contact_map)
         print(f"wrote {contact_map}")
+        write_provenance(
+            args.plot,
+            "push_informativeness",
+            [args.from_json or args.out],
+            sorted(args.plot.glob("push_informativeness_*.png")),
+        )
     for row in rows:
         print(
             f"mu {row.base_mu:.1f} {row.parameter:6} {row.distance_m * 100:4.1f} cm "

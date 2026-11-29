@@ -118,7 +118,7 @@ def parse_args() -> argparse.Namespace:
     replay_parser.add_argument(
         "--report",
         type=Path,
-        default=paths.RESULTS / "replay_report.json",
+        default=paths.RUNS / "replay_report.json",
         help="report output path",
     )
     replay_parser.add_argument(
@@ -302,7 +302,7 @@ def parse_args() -> argparse.Namespace:
     report_parser.add_argument(
         "--report",
         type=Path,
-        default=paths.RESULTS / "evaluation_report.json",
+        default=paths.RUNS / "evaluation_report.json",
         help="evaluation report json from the evaluate command",
     )
     report_parser.add_argument(
@@ -326,7 +326,7 @@ def parse_args() -> argparse.Namespace:
     report_parser.add_argument(
         "--out",
         type=Path,
-        default=paths.RESULTS / "evaluation",
+        default=paths.ANALYSIS / "evaluation",
         help="output directory",
     )
 
@@ -434,7 +434,7 @@ def parse_args() -> argparse.Namespace:
     eval_parser.add_argument(
         "--out",
         type=Path,
-        default=paths.RESULTS / "evaluation_report.json",
+        default=paths.RUNS / "evaluation_report.json",
         help="report output path",
     )
 

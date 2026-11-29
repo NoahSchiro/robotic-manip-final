@@ -6,7 +6,7 @@ differences are taken per seed.  Each comparison reports a paired t-test and a
 Wilcoxon signed-rank test, since ties (both strategies reaching the same grid
 estimate) make the differences far from normal.  Both p-values are two-sided.
 
-    uv run python -m scripts.merge_evaluations data/results/transfer/episode_*.json --out data/results/transfer/summary.json
+    uv run python -m scripts.merge_evaluations data/runs/transfer/episode_*.json --out data/analysis/transfer/summary.json
 """
 
 import argparse
@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 from scipy import stats
+
+from src.provenance import write_provenance
 
 # One per_episode entry: its seed, and one EpisodeRecord dict per strategy.
 PairedEpisode = dict[str, Any]
@@ -117,6 +119,7 @@ def main() -> None:
         }
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, indent=1) + "\n")
+        write_provenance(args.out.parent, "merge_evaluations", args.reports, [args.out])
 
 
 if __name__ == "__main__":

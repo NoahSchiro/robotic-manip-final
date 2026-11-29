@@ -6,8 +6,8 @@
 # resubmitting (or a preemption requeue) only fills in the rest.
 #
 #   sbatch scripts/cluster/evaluate_transfer.sbatch
-#   FIXED_PUSHES=3 OUT=data/results/transfer_fixed3 sbatch scripts/cluster/evaluate_transfer.sbatch
-#   uv run python -m scripts.merge_evaluations data/results/transfer/episode_*.json --out data/results/transfer/summary.json
+#   FIXED_PUSHES=3 OUT=data/runs/transfer_fixed3 sbatch scripts/cluster/evaluate_transfer.sbatch
+#   uv run python -m scripts.merge_evaluations data/runs/transfer/episode_*.json --out data/analysis/transfer/summary.json
 #
 # FIXED_PUSHES makes every strategy push exactly that many times; otherwise
 # the policy decides when to stop and the baselines copy its count.
@@ -24,7 +24,7 @@
 #SBATCH -o logs/%x-%A_%a.log
 
 set -euo pipefail
-OUT=${OUT:-data/results/transfer}
+OUT=${OUT:-data/runs/transfer}
 MODEL=${MODEL:-data/models/ppo_policy.zip}
 SEED0=${SEED0:-90000}
 IMAGE=${IMAGE:-$HOME/uv-py314.sif}

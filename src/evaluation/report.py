@@ -1,7 +1,7 @@
 """Renders an evaluation report json as the paired-results table, the
 learning-curve plot, the push histogram and the behavioral summary.
 
-    uv run python -u main.py evaluation-report --report data/results/evaluation_report.json
+    uv run python -u main.py evaluation-report --report data/runs/evaluation_report.json
 """
 
 import json

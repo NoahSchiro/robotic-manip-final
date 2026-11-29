@@ -3,12 +3,14 @@ assets/
 __pycache__/
 
 # data/ holds generated files (layout in src/paths.py).  Tracked:
-# data/reference/ (costly inputs) and data/results/ (everything cited).
+# data/reference/ (costly inputs), data/runs/ (simulation outputs) and
+# data/analysis/ (tables and figures derived from them).
 # Ignored: data/models/ (trained artefacts, published as GitHub release
 # assets) and data/work/ (regenerable intermediates).
 data/*
 !data/reference/
-!data/results/
+!data/runs/
+!data/analysis/
 
 # cluster job logs (scripts/cluster/)
 logs/

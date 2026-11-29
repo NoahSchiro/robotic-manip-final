@@ -4,6 +4,8 @@ The first figure marks the near task's workspace and start/goal disks; the
 second shows both placement tasks' regions and each seed's start and goal.
 
     uv run python -m scripts.plot_reach
+
+Writes both and plot_reach.provenance.json to data/analysis/reach.
 """
 
 import argparse
@@ -11,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from src import paths
 from src.constants import (
     FAR_BAND_HALF_ANGLE,
     FAR_BAND_RADII,
@@ -23,6 +26,7 @@ from src.constants import (
 )
 from src.experiment import TASKS, episode_conditions, episode_goal
 from src.policy.env import make_probing_env_config, reachability_mask
+from src.provenance import write_provenance
 
 TASK_SEEDS = range(95000, 95030)  # the headroom run's seeds
 
@@ -195,15 +199,20 @@ def plot_tasks(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=Path("docs/figures/reach.png"))
     parser.add_argument(
-        "--tasks-out", type=Path, default=Path("docs/figures/placement_tasks.png")
+        "--out", type=Path, default=paths.ANALYSIS / "reach" / "reach.png"
+    )
+    parser.add_argument(
+        "--tasks-out",
+        type=Path,
+        default=paths.ANALYSIS / "reach" / "placement_tasks.png",
     )
     args = parser.parse_args()
     xs = ys = np.arange(-0.95, 0.951, 0.025)
     share = push_share(xs, ys)
     plot(xs, ys, share, args.out)
     plot_tasks(xs, ys, share, TASK_SEEDS, args.tasks_out)
+    write_provenance(args.out.parent, "plot_reach", [], [args.out, args.tasks_out])
     print(f"wrote {args.out} and {args.tasks_out}")
 
 

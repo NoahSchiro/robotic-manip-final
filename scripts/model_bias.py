@@ -8,9 +8,9 @@ grid positions.  Mismatch is the Mahalanobis distance under CALIBRATED_R between
 measured and predicted measurements.  Writes every prediction to an .npz and
 prints a summary by friction band and per trial.
 
-    uv run python -m scripts.model_bias --out data/results/model_bias.npz
+    uv run python -m scripts.model_bias --out data/runs/model_bias.npz
 
-    uv run python -m scripts.model_bias --out data/results/model_bias.npz
+    uv run python -m scripts.model_bias --out data/runs/model_bias.npz
 """
 
 import argparse
@@ -221,7 +221,7 @@ def main() -> None:
     parser.add_argument("--trials", type=Path, default=paths.REPLAY_TRIALS)
     parser.add_argument("--fine-time-step", type=float, default=TRUTH_TIME_STEP)
     parser.add_argument("--workers", type=int, default=12)
-    parser.add_argument("--out", type=Path, default=paths.RESULTS / "model_bias.npz")
+    parser.add_argument("--out", type=Path, default=paths.RUNS / "model_bias.npz")
     args = parser.parse_args()
     started = time.time()
     data = run(args.trials, args.fine_time_step, args.workers)

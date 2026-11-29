@@ -1,7 +1,7 @@
 """Write the first episode seeds, counting up from --start, whose true friction
 lies in [--min-mu, --max-mu], one per line, for scripts/cluster/placement.sbatch.
 
-    uv run python -m scripts.select_seeds --max-mu 0.3 --start 96000 --count 30 --out data/results/low_mu/seeds.txt
+    uv run python -m scripts.select_seeds --max-mu 0.3 --start 96000 --count 30 --out data/runs/placement/low_mu/seeds.txt
 """
 
 import argparse

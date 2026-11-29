@@ -7,7 +7,12 @@ uniformly random reachable pushes, as many as the policy used, then stop.
 Errors are the final MAP's, per parameter and range-normalized as in the
 training reward.
 
-    uv run python -m scripts.evaluate_policy --out data/results/ppo_evaluation
+    uv run python -m scripts.evaluate_policy
+    uv run python -m scripts.evaluate_policy --from-json
+
+The episodes go to --episodes (data/runs); the summary, figures and
+evaluate_policy.provenance.json to --out (data/analysis).  --from-json rescores
+saved episodes without running them.
 """
 
 import argparse
@@ -27,6 +32,7 @@ from src.policy.env import (
     make_probing_env_config,
     policy_decision,
 )
+from src.provenance import write_provenance
 
 # Picks a push index (or the last index, stop) from an observation and mask.
 Chooser = Callable[[np.ndarray, np.ndarray], int]
@@ -322,45 +328,51 @@ def main() -> None:
     parser.add_argument("--path-family", type=Path, default=paths.PATH_FAMILY)
     parser.add_argument("--episodes", type=int, default=100)
     parser.add_argument("--seed", type=int, default=70000)
-    parser.add_argument("--out", type=Path, default=paths.RESULTS / "ppo_evaluation")
+    parser.add_argument(
+        "--episodes-file",
+        type=Path,
+        default=paths.RUNS / "ppo_evaluation" / "episodes.json",
+        help="where the episodes are saved, or read with --from-json",
+    )
+    parser.add_argument("--out", type=Path, default=paths.ANALYSIS / "ppo_evaluation")
     parser.add_argument(
         "--from-json",
         action="store_true",
-        help="replot from --out's saved episodes instead of running them",
+        help="rescore the saved episodes instead of running them",
     )
     args = parser.parse_args()
     if args.from_json:
-        saved = [
-            Episode(**e) for e in json.loads((args.out / "episodes.json").read_text())
-        ]
-        actions = [a for e in saved if e.policy == "learned" for a in e.actions]
-        plot(
-            json.loads((args.out / "summary.json").read_text()),
-            args.out / "behaviour.png",
+        saved = [Episode(**e) for e in json.loads(args.episodes_file.read_text())]
+        config = make_probing_env_config(None, family_path=None)
+        learned = [e for e in saved if e.policy == "learned"]
+        random = [e for e in saved if e.policy == "random"]
+        inputs = [args.episodes_file]
+    else:
+        config, learned, random = evaluate(
+            args.model, args.ensemble, args.path_family, args.episodes, args.seed
         )
-        plot_push_choices(
-            make_probing_env_config(None, family_path=None),
-            actions,
-            args.out / "push_choices.png",
+        args.episodes_file.parent.mkdir(parents=True, exist_ok=True)
+        args.episodes_file.write_text(
+            json.dumps([asdict(e) for e in learned + random]) + "\n"
         )
-        return
-    config, learned, random = evaluate(
-        args.model, args.ensemble, args.path_family, args.episodes, args.seed
-    )
+        inputs = [args.model, args.ensemble, args.path_family]
     result = {
         "model": str(args.model),
         "seed": args.seed,
         **summary(config, learned, random),
     }
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "summary.json").write_text(json.dumps(result, indent=1) + "\n")
-    (args.out / "episodes.json").write_text(
-        json.dumps([asdict(e) for e in learned + random]) + "\n"
-    )
-    plot(result, args.out / "behaviour.png")
-    plot_push_choices(
-        config, [a for e in learned for a in e.actions], args.out / "push_choices.png"
-    )
+    outputs = [
+        args.out / "summary.json",
+        args.out / "behaviour.png",
+        args.out / "push_choices.png",
+    ]
+    outputs[0].write_text(json.dumps(result, indent=1) + "\n")
+    plot(result, outputs[1])
+    plot_push_choices(config, [a for e in learned for a in e.actions], outputs[2])
+    if not args.from_json:
+        outputs.append(args.episodes_file)
+    write_provenance(args.out, "evaluate_policy", inputs, outputs)
     print(json.dumps(result, indent=1))
 
 
