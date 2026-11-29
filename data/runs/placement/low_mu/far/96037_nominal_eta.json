@@ -1,0 +1,72 @@
+{
+ "seed": 96037,
+ "task": "far",
+ "condition": "nominal_eta",
+ "prober": null,
+ "probes": 0,
+ "true_eta": [
+  0.13562930514688337,
+  0.06455720128540196,
+  0.017238227858532143
+ ],
+ "eta_source": "nominal",
+ "observed_shift": null,
+ "plan_eta": [
+  0.5,
+  -0.0165,
+  0.0
+ ],
+ "plan_eta_error": 0.7756177674565484,
+ "start_pose": [
+  0.49029745512427514,
+  0.10593470477993369,
+  1.320006446511905
+ ],
+ "goal": [
+  0.516315903522154,
+  -0.22928797831585415,
+  2.1649670532042817
+ ],
+ "success": false,
+ "stop_reason": "stuck",
+ "probe_pushes": 0,
+ "mpc_pushes": 4,
+ "position_error": 0.009962170471193719,
+ "yaw_error": 0.029696255585420772,
+ "sim_time": 10.92141773390102,
+ "planning_time": 47.97394763864577,
+ "estimation_time": 0.0,
+ "goal_errors": [
+  [
+   0.33623088335096774,
+   0.8449606066923767
+  ],
+  [
+   0.22987895172190986,
+   0.41855232647876717
+  ],
+  [
+   0.11130812024908174,
+   0.4159422762837166
+  ],
+  [
+   0.011388454273839664,
+   0.4238272913253436
+  ],
+  [
+   0.009962170471193719,
+   0.029696255585420772
+  ]
+ ],
+ "probe_map_eta": null,
+ "map_etas": [],
+ "probe_estimation_error": null,
+ "final_estimation_error": null,
+ "estimation_errors": [],
+ "wall_time": 97.89040149375796,
+ "max_pushes": 20,
+ "position_tolerance": 0.005,
+ "yaw_tolerance": 0.08726646259971647,
+ "commit": "7c6a7e13aeb3e6e848af2b109f37048c77c4ef3c",
+ "dirty": true
+}
