@@ -1,0 +1,18 @@
+{
+ "command": "python -m scripts.plot_placement --figures estimation",
+ "inputs": [
+  "data/runs/placement/confirm_one_probe/far",
+  "data/runs/placement/headroom/far",
+  "data/runs/placement/headroom/near",
+  "data/runs/placement/high_mu/far",
+  "data/runs/placement/low_mu/far",
+  "data/runs/placement/probing/far",
+  "data/runs/placement/probing/near"
+ ],
+ "outputs": [
+  "data/analysis/placement/estimation.png"
+ ],
+ "commit": "9a113a794cde32acdbeb6d6f0bd3f9130e8c3fb6",
+ "dirty": true,
+ "written": "2026-11-29T21:39:10+00:00"
+}

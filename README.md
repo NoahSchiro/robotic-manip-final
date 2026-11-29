@@ -199,10 +199,13 @@ uv run python -m scripts.summarize_placement
 The figures are made separately: `success.png` (success by push budget at
 tolerances 0.5 cm/5°, 1 cm/10° and 2 cm/20°) and `paired.png` (per seed, the
 pushes saved by knowing η: each other η source against the MPC with η known,
-`true_eta`), in the same folder:
+`true_eta`), and `estimation.png` (the filter's error after each push, probes
+against the MPC's own placement pushes, for the sets that have both), in the
+same folder:
 
 ```sh
-uv run python -m scripts.plot_placement --set near data/runs/placement/headroom/near --set far data/runs/placement/headroom/far
+uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/headroom/near --set far data/runs/placement/headroom/far
+uv run python -m scripts.plot_placement --figures estimation
 ```
 
 ### Check the arm motion
@@ -305,7 +308,7 @@ per measurement component, and the friction each trial's pushes favour. About
 | `scripts/plot_belief.py` | Push-by-push belief figure |
 | `scripts/cluster/` | Slurm batch scripts for the Engaging cluster (PPO training, Drake transfer evaluation) |
 | `scripts/summarize_placement.py` | Placement records scored into CSV tables: success by tolerance and push budget, paired comparisons, estimation error per push |
-| `scripts/plot_placement.py` | Placement figures: success by push budget, and pushes saved by knowing η |
+| `scripts/plot_placement.py` | Placement figures: success by push budget, pushes saved by knowing η, estimation error per push |
 | `scripts/select_seeds.py` | Episode seeds whose true friction lies in a range, for targeted placement runs |
 | `scripts/merge_evaluations.py` | Paired statistics over per-episode evaluation reports |
 
