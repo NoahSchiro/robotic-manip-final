@@ -1,13 +1,13 @@
 {
- "command": "python -m scripts.plot_placement --figures success paired --set near data/runs/placement/headroom/near --set far data/runs/placement/headroom/far",
+ "command": "python -m scripts.plot_placement --figures success paired --set near data/runs/placement/main/near --set far data/runs/placement/main/far",
  "inputs": [
-  "data/runs/placement/headroom/far",
-  "data/runs/placement/headroom/near"
+  "data/runs/placement/main/far",
+  "data/runs/placement/main/near"
  ],
  "outputs": [
   "data/analysis/placement/success.png"
  ],
- "commit": "9a113a794cde32acdbeb6d6f0bd3f9130e8c3fb6",
+ "commit": "ad59be084d08a26d500d170ba951b025d3e24578",
  "dirty": true,
- "written": "2026-11-29T21:39:14+00:00"
+ "written": "2026-11-30T02:21:09+00:00"
 }

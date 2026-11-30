@@ -185,11 +185,46 @@ Pick seeds by true friction with:
 uv run python -m scripts.select_seeds --max-mu 0.3 --start 96000 --count 30 --out data/runs/placement/low_mu/seeds.txt
 ```
 
+### Placement trials
+
+The main comparison varies two factors:
+
+- **Task:** near or far.
+- **Condition** (13 per task):
+  - Probing, then MPC: learned, random, or long-fast random probes, with 1, 2 or
+    3 probes (9 conditions).
+  - No probing: there is no probing phase, and the MPC plans with an η from one
+    of these sources (4 conditions):
+    - the estimator, updated from the MPC's own pushes (`none`)
+    - the true parameters (`true_eta`)
+    - the grid point nearest the grid's center (`nominal_eta`)
+    - the grid point farthest from the true parameters (`farthest_eta`)
+
+Each task and condition is run on the same 30 seeds (95000–95029). A seed fixes
+the hidden parameters. Within a task it also fixes the start and goal poses, so
+episodes are compared seed by seed. The records are in
+`data/runs/placement/main/<task>/<seed>_<condition>.json`.
+
+Additional trials, all on the far task:
+
+| Trial | Seeds | Conditions | Records |
+| --- | --- | --- | --- |
+| Low friction | 30 seeds with true μ ≤ 0.3 (96000–96101, `low_mu/seeds.txt`) | all 13 | `data/runs/placement/low_mu/far/` |
+| High friction | 30 seeds with true μ ≥ 0.6 (97000–97083, `high_mu/seeds.txt`) | the 4 η sources | `data/runs/placement/high_mu/far/` |
+| Confirmatory one-probe test | 90 new seeds (98000–98089) | `none`, `learned:1`, `random:1` | `data/runs/placement/confirm_one_probe/far/` |
+
+The confirmatory test's hypotheses were fixed before it ran (`docs/system.md`).
+`data/runs/placement/superseded/` keeps runs that later ones replace: a
+three-seed pilot from before the MPC's reachability limits, and the first `none`
+episodes of the main comparison, which predate per-push estimates (the rerun in
+`main/` reproduces them push for push). The submission commands are in the
+header of `scripts/cluster/placement.sbatch`.
+
 Score the records into CSV tables (result sets, success by tolerance and push
 budget, episode outcomes, paired placement comparisons with Wilcoxon and exact
 McNemar tests, and the filter's error after each push, unpaired and paired).
-With no `--set`, the script reads the default sets listed in it (the near and far
-task runs, low and high friction, and the confirmatory run); `--set NAME FOLDER...`
+With no `--set`, the script reads the default sets listed in it (the trials
+above: near, far, low and high friction, and the confirmatory run); `--set NAME FOLDER...`
 names a set of record folders instead. The tables go to `data/analysis/placement/`:
 
 ```sh
@@ -204,7 +239,7 @@ against the MPC's own placement pushes, for the sets that have both), in the
 same folder:
 
 ```sh
-uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/headroom/near --set far data/runs/placement/headroom/far
+uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/main/near --set far data/runs/placement/main/far
 uv run python -m scripts.plot_placement --figures estimation
 ```
 

@@ -55,8 +55,8 @@ Table = tuple[list[str], list[list[object]]]  # header, rows
 PLACEMENT_RUNS = paths.RUNS / "placement"
 # Set name -> record folders under PLACEMENT_RUNS.
 DEFAULT_SETS = {
-    "near": ("headroom/near", "probing/near"),
-    "far": ("headroom/far", "probing/far"),
+    "near": ("main/near",),
+    "far": ("main/far",),
     "far_low_mu": ("low_mu/far",),
     "far_high_mu": ("high_mu/far",),
     "far_confirmatory": ("confirm_one_probe/far",),

@@ -1,7 +1,7 @@
 """Placement figures from the episode records; the numbers are in
 scripts/summarize_placement.py.
 
-    uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/headroom/near --set far data/runs/placement/headroom/far
+    uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/main/near --set far data/runs/placement/main/far
     uv run python -m scripts.plot_placement --figures estimation
 
 success.png: success by push budget at each tolerance, one row per result set.
@@ -121,9 +121,14 @@ def plot_estimation(sets: dict[str, Conditions], out: Path) -> bool:
     if not panels:
         return False
     top = 0.0
-    figure = Figure(figsize=(4.8 * len(panels), 4.3), facecolor=SURFACE)
+    columns = min(2, len(panels))
+    rows = -(-len(panels) // columns)
+    figure = Figure(figsize=(5.2 * columns, 3.4 * rows + 1.0), facecolor=SURFACE)
     FigureCanvasAgg(figure)
-    axes = np.atleast_1d(figure.subplots(1, len(panels), sharey=True))
+    grid = np.atleast_1d(figure.subplots(rows, columns, sharey=True)).ravel()
+    for unused in grid[len(panels) :]:
+        unused.set_visible(False)
+    axes = grid[: len(panels)]
     pushes = [int(k) for k in range(1, ESTIMATION_PUSHES + 1)]
     offsets = np.linspace(-0.12, 0.12, len(ESTIMATION_STYLES))
     drawn: set[str] = set()
@@ -176,9 +181,10 @@ def plot_estimation(sets: dict[str, Conditions], out: Path) -> bool:
         for side in ("left", "bottom"):
             ax.spines[side].set_color(GRID)
     axes[0].set_ylim(0, top * 1.05)
-    axes[0].set_ylabel(
-        "MAP error (range-normalized), mean ± SE", fontsize=9, color=MUTED
-    )
+    for ax in axes[::columns]:
+        ax.set_ylabel(
+            "MAP error (range-normalized), mean ± SE", fontsize=9, color=MUTED
+        )
     handles = [
         Line2D([], [], color=color, marker=marker, mfc=color, mec=color, lw=2, ms=7,
                label=label)
@@ -198,7 +204,7 @@ def plot_estimation(sets: dict[str, Conditions], out: Path) -> bool:
         "Estimation error after each push: probes against the MPC's own pushes",
         fontsize=11, color=INK, x=0.01, ha="left",
     )  # fmt: skip
-    figure.tight_layout(rect=(0, 0.13, 1, 1))
+    figure.tight_layout(rect=(0, 0.65 / figure.get_figheight(), 1, 1))
     figure.savefig(out, dpi=150)
     return True
 

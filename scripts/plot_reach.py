@@ -28,7 +28,7 @@ from src.experiment import TASKS, episode_conditions, episode_goal
 from src.policy.env import make_probing_env_config, reachability_mask
 from src.provenance import write_provenance
 
-TASK_SEEDS = range(95000, 95030)  # the headroom run's seeds
+TASK_SEEDS = range(95000, 95030)  # the main placement comparison's seeds
 
 
 def push_share(xs: np.ndarray, ys: np.ndarray, n_yaws: int = 24) -> np.ndarray:

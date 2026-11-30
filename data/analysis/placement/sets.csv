@@ -1,6 +1,6 @@
 set,task,seeds,first_seed,last_seed,conditions,episodes,start_distance_cm_median,start_distance_cm_min,start_distance_cm_max,start_rotation_deg_median,start_rotation_deg_min,start_rotation_deg_max,true_mu_min,true_mu_max,commits
-near,near,30,95000,95029,true_eta none nominal_eta farthest_eta learned:1 random:1 long_fast:1 learned:2 random:2 long_fast:2 learned:3 random:3 long_fast:3,390,7.767,1.11,17.15,48.42,5.343,176.5,0.1216,0.8069,1bde83f 7c6a7e1 ba65e43
-far,far,30,95000,95029,true_eta none nominal_eta farthest_eta learned:1 random:1 long_fast:1 learned:2 random:2 long_fast:2 learned:3 random:3 long_fast:3,390,35.44,30.76,44.44,118.3,6.538,177.3,0.1216,0.8069,1bde83f 7c6a7e1 ba65e43
+near,near,30,95000,95029,true_eta none nominal_eta farthest_eta learned:1 random:1 long_fast:1 learned:2 random:2 long_fast:2 learned:3 random:3 long_fast:3,390,7.767,1.11,17.15,48.42,5.343,176.5,0.1216,0.8069,1bde83f 7c6a7e1 ad59be0 ba65e43
+far,far,30,95000,95029,true_eta none nominal_eta farthest_eta learned:1 random:1 long_fast:1 learned:2 random:2 long_fast:2 learned:3 random:3 long_fast:3,390,35.44,30.76,44.44,118.3,6.538,177.3,0.1216,0.8069,1bde83f 7c6a7e1 ad59be0 ba65e43
 far_low_mu,far,30,96000,96101,true_eta none nominal_eta farthest_eta learned:1 random:1 long_fast:1 learned:2 random:2 long_fast:2 learned:3 random:3 long_fast:3,390,38.46,30.9,43.82,68.56,0.9543,173.9,0.1067,0.2999,7c6a7e1
 far_high_mu,far,30,97000,97083,true_eta none nominal_eta farthest_eta,120,34.66,30.19,44.67,83.41,5.538,167.7,0.6135,0.8869,7c6a7e1
 far_confirmatory,far,90,98000,98089,none learned:1 random:1,270,37.07,30.07,44.37,94.74,0.8149,178.1,0.139,0.8942,7c6a7e1
