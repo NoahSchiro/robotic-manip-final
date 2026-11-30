@@ -1,0 +1,21 @@
+{
+ "command": "python -m scripts.summarize_placement",
+ "inputs": [
+  "data/runs/placement/confirm_one_probe/far",
+  "data/runs/placement/high_mu/far",
+  "data/runs/placement/low_mu/far",
+  "data/runs/placement/main/far",
+  "data/runs/placement/main/near"
+ ],
+ "outputs": [
+  "data/analysis/placement/estimation.csv",
+  "data/analysis/placement/outcomes.csv",
+  "data/analysis/placement/paired_estimation.csv",
+  "data/analysis/placement/paired_placement.csv",
+  "data/analysis/placement/sets.csv",
+  "data/analysis/placement/success.csv"
+ ],
+ "commit": "ad59be084d08a26d500d170ba951b025d3e24578",
+ "dirty": true,
+ "written": "2026-11-30T02:21:01+00:00"
+}
