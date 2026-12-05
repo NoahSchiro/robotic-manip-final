@@ -187,7 +187,10 @@ def report_push(
     lines = [push_line(state.pushes, label, record.observation, extra)]
     if state.belief is not None:
         lines.append(belief_line(state.belief, record.update_seconds))
-        show_belief(state.pushes, state.belief, state.obj, meshcat, dashboard)
+        show_belief(
+            state.pushes, state.belief, state.obj, meshcat, dashboard,
+            state.truth_sim.context.get_time(),
+        )  # fmt: skip
     lines.append(goal_line(*goal_error(state.obj.pose, state.obj.goal)))
     print("\n".join(lines))
 
@@ -216,9 +219,9 @@ def run_episode(
     "out_of_bounds" when the block leaves `task`'s bounds."""
     if meshcat is not None:
         show_object_goal(meshcat, obj)
-    if belief is not None:
-        show_belief(0, belief, obj, meshcat, dashboard)
     started = truth_sim.context.get_time()
+    if belief is not None:
+        show_belief(0, belief, obj, meshcat, dashboard, started)
     state = ProbingState(truth_sim=truth_sim, obj=obj, belief=belief, task=task)
     goal_errors = [goal_error(obj.pose, obj.goal)]
     map_etas: list[tuple[float, float, float]] = []
@@ -242,7 +245,10 @@ def run_episode(
 
     def show_choice(current: ProbingState, candidate: Candidate) -> None:
         if meshcat is not None:
-            show_prediction(meshcat, current.obj, candidate.predicted)
+            show_prediction(
+                meshcat, current.obj, candidate.predicted,
+                current.truth_sim.context.get_time(),
+            )  # fmt: skip
 
     selector = MpcSelector(controller, plan_eta, tolerance, on_choose=show_choice)
 

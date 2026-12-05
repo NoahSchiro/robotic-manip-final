@@ -120,6 +120,18 @@ episode succeeds within `--position-tolerance` and `--yaw-tolerance` of the
 goal. Meshcat shows the goal as a translucent block and the predicted outcome
 of each MPC push as a yellow one.
 
+`--record FILE.html` saves a standalone Meshcat replay of the run (open it in
+a browser). It is timed by simulation time, so the pauses for planning and
+estimation between pushes are skipped. It works with `--headless`, and with
+`--estimate` and the single demo push as well. The replay includes the goal,
+the belief discs (shown at 8 sizes, so their changes can be recorded) and the
+predicted outcome of each MPC push, each updated at the simulation time it was
+drawn.
+
+```sh
+uv run python main.py simulate --mpc --headless --seed 95001 --probe-pushes 1 --record data/work/episode.html
+```
+
 ### Evaluate probing strategies
 
 ```sh
@@ -220,9 +232,12 @@ episodes of the main comparison, which predate per-push estimates (the rerun in
 `main/` reproduces them push for push). The submission commands are in the
 header of `scripts/cluster/placement.sbatch`.
 
-Score the records into CSV tables (result sets, success by tolerance and push
-budget, episode outcomes, paired placement comparisons with Wilcoxon and exact
-McNemar tests, and the filter's error after each push, unpaired and paired).
+Score the records into CSV tables: result sets, success by tolerance and push
+budget, episode outcomes, paired comparisons (success with the exact McNemar
+test; on the seeds both conditions reach, total pushes and placement pushes
+after probing, each with a 95% t interval and a paired t-test), the confirmatory run's pre-specified tests, the filter's
+error after each push, unpaired and paired, and how placement cost grows with
+the error of a fixed η (`sensitivity`, `estimator_error`).
 With no `--set`, the script reads the default sets listed in it (the trials
 above: near, far, low and high friction, and the confirmatory run); `--set NAME FOLDER...`
 names a set of record folders instead. The tables go to `data/analysis/placement/`:
@@ -235,12 +250,13 @@ The figures are made separately: `success.png` (success by push budget at
 tolerances 0.5 cm/5°, 1 cm/10° and 2 cm/20°) and `paired.png` (per seed, the
 pushes saved by knowing η: each other η source against the MPC with η known,
 `true_eta`), and `estimation.png` (the filter's error after each push, probes
-against the MPC's own placement pushes, for the sets that have both), in the
-same folder:
+against the MPC's own placement pushes, for the sets that have both), and
+`sensitivity.png` (extra pushes against the error of the fixed η, with the
+estimator's error after three placement pushes shaded), in the same folder:
 
 ```sh
 uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/main/near --set far data/runs/placement/main/far
-uv run python -m scripts.plot_placement --figures estimation
+uv run python -m scripts.plot_placement --figures estimation sensitivity
 ```
 
 ### Check the arm motion

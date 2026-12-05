@@ -48,7 +48,9 @@ from src.world.scene import (
     Sim,
     build_diagram,
     place_object,
+    run_recorded,
     show_object_goal,
+    write_replay,
 )
 
 
@@ -114,7 +116,7 @@ def run_estimation(
         f"{len(belief.grid)} hypotheses"
     )
     print(f"push 0: entropy {belief.entropy():.3f}")
-    show_belief(0, belief, obj, meshcat, dashboard)
+    show_belief(0, belief, obj, meshcat, dashboard, truth_sim.context.get_time())
 
     def report(state: ProbingState, record: PushRecord) -> None:
         print(
@@ -126,7 +128,10 @@ def run_estimation(
                 eta_true,
             )
         )
-        show_belief(state.pushes, belief, state.obj, meshcat, dashboard)
+        show_belief(
+            state.pushes, belief, state.obj, meshcat, dashboard,
+            state.truth_sim.context.get_time(),
+        )  # fmt: skip
 
     state = ProbingState(truth_sim=truth_sim, obj=obj, belief=belief)
     outcome = run_probing(state, selector, pushes, on_push=report)
@@ -189,6 +194,14 @@ def estimation_filter(
     return GridBayesFilter(grid, drake_model, CALIBRATED_R, args.nu or None)
 
 
+def save_replay(args: argparse.Namespace, sim: Sim) -> None:
+    """Write the --record replay."""
+    if args.record is None or sim.meshcat is None:
+        return
+    write_replay(sim.meshcat, args.record)
+    print(f"wrote replay {args.record}")
+
+
 def simulate(args: argparse.Namespace) -> None:
     # Fresh random seed unless --seed is given; printed so the run can be reproduced.
     seed = args.seed
@@ -208,7 +221,8 @@ def simulate(args: argparse.Namespace) -> None:
         "(what the estimator must find)"
     )
 
-    sim = Sim(time_step=args.time_step, headless=args.headless)
+    record = args.record is not None
+    sim = Sim(time_step=args.time_step, headless=args.headless, record=record)
 
     obj = episode_object(eta, start_pose, args.rod_mass)
     if args.start is not None:
@@ -233,31 +247,36 @@ def simulate(args: argparse.Namespace) -> None:
                 if args.plan_with_true_eta
                 else estimation_filter(args, grid, model)
             )
-            result = run_episode(
-                obj=obj,
-                truth_sim=truth_sim,
-                meshcat=sim.meshcat,
-                dashboard=(
-                    None
-                    if sim.headless or belief is None
-                    else BeliefDashboard(grid, obj.parts, eta_true)
-                ),
-                controller=MpcController(
-                    model,
-                    actions,
-                    PoseCostWeights(args.cost_length, args.yaw_weight),
-                    args.time_weight,
-                ),
-                belief=belief,
-                plan_eta=belief.map_eta if belief is not None else lambda: eta_true,
-                probe_selector=random_selector(space, action_rng),
-                probe_pushes=args.probe_pushes,
-                max_pushes=args.max_pushes,
-                tolerance=GoalTolerance(
-                    position=args.position_tolerance,
-                    yaw=float(np.deg2rad(args.yaw_tolerance)),
+            result = run_recorded(
+                truth_sim.diagram,
+                record,
+                lambda: run_episode(
+                    obj=obj,
+                    truth_sim=truth_sim,
+                    meshcat=sim.meshcat,
+                    dashboard=(
+                        None
+                        if sim.headless or belief is None
+                        else BeliefDashboard(grid, obj.parts, eta_true)
+                    ),
+                    controller=MpcController(
+                        model,
+                        actions,
+                        PoseCostWeights(args.cost_length, args.yaw_weight),
+                        args.time_weight,
+                    ),
+                    belief=belief,
+                    plan_eta=belief.map_eta if belief is not None else lambda: eta_true,
+                    probe_selector=random_selector(space, action_rng),
+                    probe_pushes=args.probe_pushes,
+                    max_pushes=args.max_pushes,
+                    tolerance=GoalTolerance(
+                        position=args.position_tolerance,
+                        yaw=float(np.deg2rad(args.yaw_tolerance)),
+                    ),
                 ),
             )
+        save_replay(args, sim)
         print(format_episode_result(result))
         if belief is not None:
             print(format_map_error(belief, eta_true))
@@ -276,20 +295,26 @@ def simulate(args: argparse.Namespace) -> None:
             )
         truth_sim = make_truth_sim(args, sim, obj, pusher)
         with ParallelPushModel(args.workers, push_model_config(args)) as model:
-            run_estimation(
-                belief=estimation_filter(args, grid, model),
-                eta_true=eta,
-                pushes=args.pushes,
-                truth_sim=truth_sim,
-                meshcat=sim.meshcat,
-                dashboard=(
-                    None if sim.headless else BeliefDashboard(grid, obj.parts, eta)
+            belief = estimation_filter(args, grid, model)
+            run_recorded(
+                truth_sim.diagram,
+                record,
+                lambda: run_estimation(
+                    belief=belief,
+                    eta_true=eta,
+                    pushes=args.pushes,
+                    truth_sim=truth_sim,
+                    meshcat=sim.meshcat,
+                    dashboard=(
+                        None if sim.headless else BeliefDashboard(grid, obj.parts, eta)
+                    ),
+                    obj=obj,
+                    action_rng=action_rng,
+                    policy=policy,
+                    policy_config=policy_config,
                 ),
-                obj=obj,
-                action_rng=action_rng,
-                policy=policy,
-                policy_config=policy_config,
             )
+        save_replay(args, sim)
         if not sim.headless:
             input("Press Enter to quit.")
         return
@@ -334,7 +359,12 @@ def simulate(args: argparse.Namespace) -> None:
     if not sim.headless:
         simulator.set_target_realtime_rate(1.0)
     end_time = q_traj.end_time()
-    simulator.AdvanceTo(0.05 if sim.headless else end_time)
+    run_recorded(
+        diagram,
+        record,
+        lambda: simulator.AdvanceTo(0.05 if sim.headless and not record else end_time),
+    )
+    save_replay(args, sim)
 
     X_WO_final = plant.EvalBodyPoseInWorld(plant_context, object_body)
     print(f"object ends at   {np.array2string(X_WO_final.translation(), precision=3)}")

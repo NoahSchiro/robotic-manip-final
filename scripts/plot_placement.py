@@ -2,13 +2,17 @@
 scripts/summarize_placement.py.
 
     uv run python -m scripts.plot_placement --figures success paired --set near data/runs/placement/main/near --set far data/runs/placement/main/far
-    uv run python -m scripts.plot_placement --figures estimation
+    uv run python -m scripts.plot_placement --figures estimation sensitivity
 
 success.png: success by push budget at each tolerance, one row per result set.
 paired.png: per seed, the pushes saved by knowing eta (each other eta source
 minus "true_eta").
-estimation.png: the filter's MAP error push by push, probes against the MPC's
-own placement pushes, one panel per set that has both.
+estimation.png: the mean parameter error after each of the first three pushes,
+probes against the MPC's own placement pushes, one panel per set that has both,
+with the median grid floor.
+sensitivity.png: per seed, extra pushes against the true parameters for the
+nominal and farthest fixed parameters, against the fixed parameters' error.
+No figure title: captions are written in the report.
 Each goes to --out (default data/analysis/placement) with
 plot_placement.<figure>.provenance.json.
 """
@@ -20,13 +24,15 @@ from pathlib import Path
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
-from matplotlib.lines import Line2D
 
 from scripts.summarize_placement import (
     BUDGETS,
     TOLERANCES,
     Conditions,
-    Record,
+    condition_number,
+    error_or_last,
+    fixed_eta_costs,
+    grid_floor,
     load_sets,
     ordered,
     prober_condition,
@@ -71,10 +77,10 @@ GRID = "#e1e0d9"
 # Estimation figure: the MPC's own pushes as the neutral reference, the probers
 # in validated categorical hues (all pairs pass colour-blind separation).
 ESTIMATION_STYLES = {
-    "none": (INK, "o", "no probing (MPC pushes only)"),
-    "learned": ("#2a78d6", "D", "learned (PPO) probes, then MPC"),
-    "random": ("#1baf7a", "v", "random probes, then MPC"),
-    "long_fast": ("#eb6834", "s", "long-fast probes, then MPC"),
+    "none": (INK, "o", "no probing"),
+    "learned": ("#2a78d6", "D", "learned"),
+    "random": ("#1baf7a", "v", "random"),
+    "long_fast": ("#eb6834", "s", "long-fast"),
 }
 SET_TITLES = {
     "near": "near task",
@@ -83,14 +89,17 @@ SET_TITLES = {
     "far_high_mu": "far task, high friction (true μ ≥ 0.6)",
     "far_confirmatory": "far task, confirmatory seeds",
 }
-ESTIMATION_PUSHES = 6
+ESTIMATION_PLOT_PUSHES = 3  # the probe budget; later, episodes start to end
 
 
-def error_or_last(record: Record, pushes: int) -> float:
-    """The filter's MAP error after `pushes` pushes; an episode that ended
-    sooner keeps its final estimate."""
-    errors = record["estimation_errors"]
-    return errors[min(pushes, len(errors)) - 1]
+def legend_label(condition: str, description: str) -> str:
+    """`description` prefixed with the report's condition number ("C7: ..."),
+    with the probe count for a prober."""
+    parsed = prober_condition(condition)
+    if parsed is not None:
+        description = f"{description} ×{parsed[1]}"
+    number = condition_number(condition)
+    return description if number is None else f"C{number}: {description}"
 
 
 def estimation_panels(sets: dict[str, Conditions]) -> list[tuple[str, dict[str, str]]]:
@@ -113,99 +122,50 @@ def estimation_panels(sets: dict[str, Conditions]) -> list[tuple[str, dict[str, 
 
 
 def plot_estimation(sets: dict[str, Conditions], out: Path) -> bool:
-    """Mean MAP error (± standard error) after each push, per condition; filled
-    markers are probes, hollow ones the MPC's placement pushes.  An episode
-    that ended sooner keeps its final estimate, so every point averages the
-    same seeds.  False if no set has both."""
+    """Mean parameter error after each of the first ESTIMATION_PLOT_PUSHES
+    pushes (the probes, or the MPC's first pushes without probing), per
+    condition, one panel per set that has both no probing and probers; the grey
+    line is the median grid floor (grid_floor).  False if no set has both."""
     panels = estimation_panels(sets)
     if not panels:
         return False
-    top = 0.0
-    columns = min(2, len(panels))
-    rows = -(-len(panels) // columns)
-    figure = Figure(figsize=(5.2 * columns, 3.4 * rows + 1.0), facecolor=SURFACE)
+    figure = Figure(figsize=(3.25 * len(panels), 3.0))
     FigureCanvasAgg(figure)
-    grid = np.atleast_1d(figure.subplots(rows, columns, sharey=True)).ravel()
-    for unused in grid[len(panels) :]:
-        unused.set_visible(False)
-    axes = grid[: len(panels)]
-    pushes = [int(k) for k in range(1, ESTIMATION_PUSHES + 1)]
-    offsets = np.linspace(-0.12, 0.12, len(ESTIMATION_STYLES))
-    drawn: set[str] = set()
+    axes = np.atleast_1d(figure.subplots(1, len(panels), sharey=True))
+    pushes = list(range(1, ESTIMATION_PLOT_PUSHES + 1))
+    top = 0.0
     for ax, (name, series) in zip(axes, panels, strict=True):
         conditions = sets[name]
-        most_probes = max((prober_condition(c) or ("", 0))[1] for c in series.values())
-        ax.axvspan(0.5, most_probes + 0.5, color="#f0efea", zorder=0, lw=0)
-        ax.text(
-            0.58, 0.012, "probes", transform=ax.get_xaxis_transform(),
-            fontsize=8, color=MUTED,
-        )  # fmt: skip
-        for (key, (color, marker, _)), dx in zip(
-            ESTIMATION_STYLES.items(), offsets, strict=True
-        ):
+        floor = np.median([grid_floor(r) for r in conditions["none"].values()])
+        ax.axhline(floor, color="#999999", lw=1, label="nearest grid point")
+        for key, (color, marker, label) in ESTIMATION_STYLES.items():
             if key not in series:
                 continue
-            drawn.add(key)
-            probes = (prober_condition(series[key]) or ("", 0))[1]
-            records = list(conditions[series[key]].values())
-            errors = np.array([[error_or_last(r, k) for k in pushes] for r in records])
-            mean = errors.mean(axis=0)
-            se = errors.std(axis=0, ddof=1) / np.sqrt(len(records))
-            top = max(top, float(np.max(mean + se)))
-            x = np.array(pushes) + dx
-            ax.plot(x, mean, color=color, lw=2, zorder=2)
-            ax.errorbar(
-                x, mean, yerr=se, fmt="none", ecolor=color, elinewidth=1.2,
-                capsize=0, zorder=2,
+            records = conditions[series[key]].values()
+            mean = np.mean(
+                [[error_or_last(r, k) for k in pushes] for r in records], axis=0
+            )
+            top = max(top, float(mean.max()))
+            ax.plot(
+                pushes, mean, marker=marker, color=color, ms=4,
+                label=legend_label(series[key], label),
             )  # fmt: skip
-            for xi, yi, k in zip(x, mean, pushes, strict=True):
-                ax.plot(
-                    xi, yi, marker=marker, ms=9 if marker == "v" else 8,
-                    mfc=color if k <= probes else SURFACE, mec=color, mew=1.6,
-                    zorder=3,
-                )  # fmt: skip
-        probe_text = f"{most_probes} probe{'s' if most_probes != 1 else ''}"
-        ax.set_title(
-            f"{SET_TITLES.get(name, name)}\n{len(conditions['none'])} paired seeds, "
-            f"{probe_text} per prober",
-            fontsize=9.5, loc="left", color=INK,
-        )  # fmt: skip
         ax.set_xticks(pushes)
-        ax.set_xlim(0.5, ESTIMATION_PUSHES + 0.5)
-        ax.set_xlabel("pushes so far (probes included)", fontsize=9, color=MUTED)
-        ax.grid(axis="y", color=GRID, lw=0.7)
-        ax.set_facecolor(SURFACE)
-        ax.tick_params(colors=MUTED, labelsize=8.5)
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-        for side in ("left", "bottom"):
-            ax.spines[side].set_color(GRID)
-    axes[0].set_ylim(0, top * 1.05)
-    for ax in axes[::columns]:
-        ax.set_ylabel(
-            "MAP error (range-normalized), mean ± SE", fontsize=9, color=MUTED
-        )
-    handles = [
-        Line2D([], [], color=color, marker=marker, mfc=color, mec=color, lw=2, ms=7,
-               label=label)
-        for key, (color, marker, label) in ESTIMATION_STYLES.items()
-        if key in drawn
-    ] + [
-        Line2D([], [], ls="", marker="o", mfc=MUTED, mec=MUTED, ms=7,
-               label="filled: after a probe"),
-        Line2D([], [], ls="", marker="o", mfc=SURFACE, mec=MUTED, mew=1.6, ms=7,
-               label="hollow: after an MPC push"),
-    ]  # fmt: skip
+        ax.set_xlim(0.7, ESTIMATION_PLOT_PUSHES + 0.3)
+        ax.set_xlabel("push")
+        ax.set_title(name, fontsize=10)
+        ax.grid(color="#dddddd", lw=0.6)
+        ax.set_axisbelow(True)
+    axes[0].set_ylim(0, top * 1.08)
+    axes[0].set_yticks(np.arange(0, top * 1.08, 0.05))
+    axes[0].set_ylabel("parameter error")
+    handles, labels = axes[0].get_legend_handles_labels()
     figure.legend(
-        handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=8.5,
-        labelcolor=INK, bbox_to_anchor=(0.5, 0.0),
+        handles, labels, frameon=False, fontsize=8, loc="lower center",
+        ncol=3,
     )  # fmt: skip
-    figure.suptitle(
-        "Estimation error after each push: probes against the MPC's own pushes",
-        fontsize=11, color=INK, x=0.01, ha="left",
-    )  # fmt: skip
-    figure.tight_layout(rect=(0, 0.65 / figure.get_figheight(), 1, 1))
-    figure.savefig(out, dpi=150)
+    figure.tight_layout(rect=(0, 0.16, 1, 1))
+    figure.savefig(out, dpi=200)
     return True
 
 
@@ -347,10 +307,55 @@ def plot_paired(sets: dict[str, Conditions], out: Path) -> bool:
     return True
 
 
+SENSITIVITY_SETS = ("near", "far")
+SENSITIVITY_COLORS = {"nominal_eta": "#2a78d6", "farthest_eta": "#eb6834"}
+SENSITIVITY_LABELS = {
+    "nominal_eta": "nominal value",
+    "farthest_eta": "farthest grid point",
+}
+
+
+def plot_sensitivity(sets: dict[str, Conditions], out: Path) -> bool:
+    """Per seed both reach the comparison tolerance: extra pushes against the
+    true parameters vs the fixed parameters' error, one panel per task."""
+    names = [n for n in SENSITIVITY_SETS if "true_eta" in sets.get(n, {})]
+    if not names:
+        return False
+    figure = Figure(figsize=(6.5, 2.6))
+    FigureCanvasAgg(figure)
+    axes = np.atleast_1d(figure.subplots(1, len(names), sharey=True))
+    top = 0
+    for ax, name in zip(axes, names, strict=True):
+        for condition, color in SENSITIVITY_COLORS.items():
+            errors, extra = fixed_eta_costs(sets[name], condition)
+            top = max(top, int(extra.max()))
+            ax.plot(
+                errors, extra, "o", color=color, ms=4, ls="",
+                label=legend_label(condition, SENSITIVITY_LABELS[condition]),
+            )  # fmt: skip
+        ax.set_xlim(0, 1.5)
+        ax.set_xticks(np.arange(0, 1.51, 0.25))
+        ax.set_xlabel("parameter error")
+        ax.set_title(name, fontsize=10)
+        ax.grid(color="#dddddd", lw=0.6)
+        ax.set_axisbelow(True)
+    low = min(-1, int(np.floor(axes[0].get_ylim()[0])))
+    for ax in axes:
+        ax.set_ylim(low - 0.5, top + 0.5)
+        ax.set_yticks(np.arange(low, top + 1), minor=True)
+        ax.grid(which="minor", axis="y", color="#dddddd", lw=0.6)
+    axes[0].set_ylabel("extra pushes")
+    axes[0].legend(frameon=False, fontsize=8, loc="upper left")
+    figure.tight_layout()
+    figure.savefig(out, dpi=200)
+    return True
+
+
 FIGURES = {
     "success": plot_success,
     "paired": plot_paired,
     "estimation": plot_estimation,
+    "sensitivity": plot_sensitivity,
 }
 
 

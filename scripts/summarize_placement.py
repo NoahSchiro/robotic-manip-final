@@ -17,12 +17,19 @@ data/analysis/placement).
 Tables (one CSV each):
   sets                result sets: seeds, conditions, start offsets, true mu, commits
   success             per condition and tolerance: share at the goal within each
-                      push budget (probes included); pushes to reach it
+                      push budget (probes included); over the episodes that reach
+                      it, total pushes to reach it and placement pushes (probes
+                      excluded)
   outcomes            stop reasons at the episode tolerance, final errors, times
-  paired_placement    pushes to reach a tolerance, condition - reference on shared
-                      seeds (positive: the condition needs more); 95% t interval,
-                      Wilcoxon signed-rank p; success within the full budget with
-                      the exact McNemar test on seeds only one condition reaches
+  paired_placement    per comparison and tolerance, on shared seeds:
+                      success within the full budget, with the exact McNemar test
+                      on the seeds only one condition reaches; and, on the seeds
+                      both reach, condition - reference (positive: the condition
+                      needs more) in total pushes to reach the tolerance (probes
+                      included) and in placement pushes (probes excluded), each
+                      with its 95% t interval, paired t-test p, and Wilcoxon
+                      signed-rank p as a check
+  confirmatory        the confirmatory run's pre-specified tests (docs/system.md)
   estimation          the filter's range-normalized MAP error after each push
                       (probes first), over episodes that made that many pushes
   paired_estimation   MAP error after k pushes, condition - reference, on seeds
@@ -30,8 +37,23 @@ Tables (one CSV each):
                       estimate better); "none" after k is the MPC's first k
                       placement pushes; set "pooled" averages a seed's
                       differences over sets first (near and far share eta by seed)
-
-Episodes that never reach a tolerance count as NEVER pushes.
+  sensitivity         per set and fixed-eta condition (nominal_eta, farthest_eta):
+                      the range-normalized error of the fixed eta, and extra
+                      pushes against true_eta at COMPARISON_TOLERANCE on the
+                      seeds both reach, with its 95% t interval and paired t p,
+                      and the Spearman rank correlation between the two
+  probe_estimation    per set, for each prober at its largest probe count and for
+                      no probing: the mean parameter error after each of the
+                      first PROBE_ESTIMATION_PUSHES pushes over all seeds (an
+                      episode that ended keeps its final estimate, as in the
+                      estimation figure), and each prober minus no probing on
+                      paired seeds, with its 95% t interval and paired t p
+  estimator_error     per set, the estimator's error with no probing after k
+                      placement pushes (an episode that ended keeps its final
+                      estimate): median and 90th percentile, how many episodes
+                      were still running, and the median grid floor (the error
+                      of the grid point nearest the true eta, below which the
+                      MAP cannot go)
 """
 
 import argparse
@@ -39,6 +61,7 @@ import csv
 import json
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +69,8 @@ import numpy as np
 from scipy import stats
 
 from src import paths
+from src.estimation.params import GridSpec, grid_spans, make_grid
+from src.experiment import reference_object
 from src.provenance import write_provenance
 
 Record = dict[str, Any]
@@ -69,6 +94,9 @@ NEVER = max(BUDGETS) + 1
 PROBERS = ("learned", "random", "long_fast")
 ETA_SOURCES = ("none", "nominal_eta", "farthest_eta")
 ESTIMATION_PUSHES = 5
+PROBE_ESTIMATION_PUSHES = 3  # the probe budget; later, episodes start to end
+COMPARISON_TOLERANCE = (0.01, 10.0)  # (m, deg): where conditions are compared
+FIXED_ETA_SOURCES = ("nominal_eta", "farthest_eta")
 
 
 def load(directories: Iterable[Path]) -> list[Record]:
@@ -105,11 +133,38 @@ def capped_pushes(record: Record, position: float, yaw_deg: float) -> int:
     return int(min(pushes_to_reach(record, position, yaw_deg), NEVER))
 
 
+def placement_pushes(record: Record, pushes: int) -> int:
+    """Of `pushes` pushes to reach a tolerance, the ones after probing."""
+    return pushes - min(record["probe_pushes"], pushes)
+
+
 def error_after(record: Record, pushes: int) -> float | None:
     """The filter's normalized MAP error after `pushes` pushes, or None if the
     episode has no filter or ended sooner."""
     errors = record.get("estimation_errors", [])
     return errors[pushes - 1] if len(errors) >= pushes else None
+
+
+@cache
+def _grid_points() -> tuple[np.ndarray, np.ndarray]:
+    """The estimator's hypothesis grid as an (N, 3) array, and its spans."""
+    grid = make_grid(GridSpec(), reference_object().parts)
+    return np.array([g.as_array() for g in grid]), grid_spans(grid)
+
+
+def grid_floor(record: Record) -> float:
+    """The parameter error of the grid point nearest the episode's true eta:
+    the MAP is a grid point, so its error cannot be smaller."""
+    points, spans = _grid_points()
+    offsets = (points - np.asarray(record["true_eta"])) / spans
+    return float(np.linalg.norm(offsets, axis=1).min())
+
+
+def error_or_last(record: Record, pushes: int) -> float:
+    """The filter's MAP error after `pushes` pushes; an episode that ended
+    sooner keeps its final estimate."""
+    errors = record["estimation_errors"]
+    return errors[min(pushes, len(errors)) - 1]
 
 
 def error_after_same_kind(record: Record, pushes: int) -> float | None:
@@ -118,6 +173,21 @@ def error_after_same_kind(record: Record, pushes: int) -> float | None:
     if record["probes"] and record["probe_pushes"] < pushes:
         return None
     return error_after(record, pushes)
+
+
+# The report's condition numbers: the eta sources 1-4, then each prober at
+# 1, 2, 3 probes (learned 5-7, random 8-10, long_fast 11-13).
+ETA_SOURCE_NUMBERS = {"none": 1, "true_eta": 2, "nominal_eta": 3, "farthest_eta": 4}
+
+
+def condition_number(name: str) -> int | None:
+    """The report's number for condition `name`, or None outside the 13."""
+    if name in ETA_SOURCE_NUMBERS:
+        return ETA_SOURCE_NUMBERS[name]
+    parsed = prober_condition(name)
+    if parsed is None or not 1 <= parsed[1] <= 3:
+        return None
+    return 4 + 3 * PROBERS.index(parsed[0]) + parsed[1]
 
 
 def prober_condition(name: str) -> tuple[str, int] | None:
@@ -139,6 +209,22 @@ def condition_order(name: str) -> tuple[int, int, int]:
 
 def ordered(conditions: Conditions) -> list[str]:
     return sorted(conditions, key=lambda c: (condition_order(c), c))
+
+
+def paired_t_p(differences: np.ndarray) -> float | None:
+    """Two-sided one-sample t-test of a zero mean difference; None when it is
+    undefined (fewer than two differences, or all equal)."""
+    if len(differences) < 2 or np.all(differences == differences[0]):
+        return None
+    return float(stats.ttest_1samp(differences, 0.0).pvalue)
+
+
+def mcnemar_p(only_condition: int, only_reference: int) -> float | None:
+    """Exact two-sided McNemar test: a binomial test on the discordant seeds."""
+    discordant = only_condition + only_reference
+    if not discordant:
+        return None
+    return float(stats.binomtest(only_condition, discordant, 0.5).pvalue)
 
 
 def mean_ci(differences: np.ndarray) -> tuple[float, float | None, float | None]:
@@ -187,7 +273,8 @@ def success_table(sets: dict[str, Conditions]) -> Table:
     header = [
         "set", "condition", "position_tolerance_cm", "yaw_tolerance_deg",
         "episodes", *(f"at_goal_within_{b}" for b in BUDGETS),
-        "pushes_to_reach_median", "pushes_to_reach_mean",
+        f"reached_within_{max(BUDGETS)}", "pushes_to_reach_median",
+        "pushes_to_reach_mean", "placement_pushes_mean",
     ]  # fmt: skip
     rows = []
     for name, conditions in sets.items():
@@ -195,11 +282,19 @@ def success_table(sets: dict[str, Conditions]) -> Table:
             records = list(conditions[condition].values())
             for position, yaw in TOLERANCES:
                 pushes = np.array([capped_pushes(r, position, yaw) for r in records])
+                reached = pushes[pushes < NEVER]
+                placement = [
+                    placement_pushes(r, int(k))
+                    for r, k in zip(records, pushes, strict=True)
+                    if k < NEVER
+                ]
                 rows.append(
                     [
                         name, condition, position * 100, yaw, len(records),
-                        *(np.mean(pushes <= b) for b in BUDGETS),
-                        np.median(pushes), pushes.mean(),
+                        *(np.mean(pushes <= b) for b in BUDGETS), len(reached),
+                        np.median(reached) if len(reached) else None,
+                        reached.mean() if len(reached) else None,
+                        np.mean(placement) if placement else None,
                     ]
                 )  # fmt: skip
     return header, rows
@@ -241,59 +336,126 @@ def outcomes_table(sets: dict[str, Conditions]) -> Table:
 
 
 def placement_comparisons(conditions: Conditions) -> list[tuple[str, str]]:
-    """(condition, reference): each eta source against eta known, each prober
-    against no probing, and the learned prober against the others at the same
-    number of probes."""
-    pairs = [(c, "true_eta") for c in ETA_SOURCES]
+    """(condition, reference): every condition against "none" (the MPC with
+    the estimator and no probing); each eta source against "true_eta" (what a
+    parameter error costs); and the learned prober against the others at the
+    same number of probes."""
+    pairs = [(c, "none") for c in ordered(conditions) if c != "none"]
+    pairs += [(c, "true_eta") for c in ETA_SOURCES]
     for condition in ordered(conditions):
         parsed = prober_condition(condition)
-        if parsed is None:
-            continue
-        pairs.append((condition, "none"))
-        if parsed[0] != "learned":
+        if parsed is not None and parsed[0] != "learned":
             pairs.append((f"learned:{parsed[1]}", condition))
     return [(c, ref) for c, ref in pairs if c in conditions and ref in conditions]
+
+
+def paired_pushes(
+    conditions: Conditions,
+    condition: str,
+    reference: str,
+    position: float,
+    yaw: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pushes to reach the tolerance on the seeds both conditions ran, in seed
+    order; NEVER where an episode never reaches it."""
+    seeds = sorted(set(conditions[condition]) & set(conditions[reference]))
+    return tuple(  # type: ignore[return-value]
+        np.array([capped_pushes(conditions[c][s], position, yaw) for s in seeds])
+        for c in (condition, reference)
+    )
+
+
+def paired_placement_pushes(
+    conditions: Conditions, condition: str, reference: str, a: np.ndarray, b: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Placement pushes (probes excluded) for paired_pushes' result `a`, `b`."""
+    seeds = sorted(set(conditions[condition]) & set(conditions[reference]))
+    return tuple(  # type: ignore[return-value]
+        np.array(
+            [
+                placement_pushes(conditions[c][s], int(k))
+                for s, k in zip(seeds, pushes, strict=True)
+            ]
+        )
+        for c, pushes in ((condition, a), (reference, b))
+    )
+
+
+def efficiency_cells(diff: np.ndarray) -> list[object]:
+    """Mean difference, its 95% t interval, paired t p and Wilcoxon p."""
+    if not len(diff):
+        return [None] * 5
+    return [*mean_ci(diff), paired_t_p(diff), wilcoxon_p(diff)]
 
 
 def paired_placement_table(sets: dict[str, Conditions]) -> Table:
     header = [
         "set", "condition", "reference", "position_tolerance_cm",
-        "yaw_tolerance_deg", "seeds", "pushes_diff_mean", "pushes_diff_ci95_low",
-        "pushes_diff_ci95_high", "seeds_fewer", "seeds_same", "seeds_more",
-        "wilcoxon_p", f"condition_at_goal_within_{max(BUDGETS)}",
-        f"reference_at_goal_within_{max(BUDGETS)}", "only_condition_reaches",
-        "only_reference_reaches", "mcnemar_p",
+        "yaw_tolerance_deg", "seeds", f"condition_success_within_{max(BUDGETS)}",
+        f"reference_success_within_{max(BUDGETS)}", "only_condition_succeeds",
+        "only_reference_succeeds", "mcnemar_p", "both_succeed",
+        "total_pushes_diff_mean", "total_pushes_diff_ci95_low",
+        "total_pushes_diff_ci95_high", "total_pushes_paired_t_p",
+        "total_pushes_wilcoxon_p", "placement_pushes_diff_mean",
+        "placement_pushes_diff_ci95_low", "placement_pushes_diff_ci95_high",
+        "placement_pushes_paired_t_p", "placement_pushes_wilcoxon_p",
     ]  # fmt: skip
     rows = []
     for name, conditions in sets.items():
         for condition, reference in placement_comparisons(conditions):
-            seeds = sorted(set(conditions[condition]) & set(conditions[reference]))
             for position, yaw in TOLERANCES:
-                a, b = (
-                    np.array(
-                        [capped_pushes(conditions[c][s], position, yaw) for s in seeds]
-                    )
-                    for c in (condition, reference)
-                )
-                diff = a - b
+                a, b = paired_pushes(conditions, condition, reference, position, yaw)
                 only_condition = int(np.sum((a < NEVER) & (b == NEVER)))
                 only_reference = int(np.sum((b < NEVER) & (a == NEVER)))
-                discordant = only_condition + only_reference
-                mcnemar = (
-                    stats.binomtest(only_condition, discordant, 0.5).pvalue
-                    if discordant
-                    else None
-                )
+                both = (a < NEVER) & (b < NEVER)
+                pa, pb = paired_placement_pushes(conditions, condition, reference, a, b)
                 rows.append(
                     [
-                        name, condition, reference, position * 100, yaw,
-                        len(seeds), *mean_ci(diff), np.sum(diff < 0),
-                        np.sum(diff == 0), np.sum(diff > 0), wilcoxon_p(diff),
+                        name, condition, reference, position * 100, yaw, len(a),
                         np.mean(a < NEVER), np.mean(b < NEVER), only_condition,
-                        only_reference, mcnemar,
+                        only_reference, mcnemar_p(only_condition, only_reference),
+                        int(both.sum()), *efficiency_cells((a - b)[both]),
+                        *efficiency_cells((pa - pb)[both]),
                     ]
                 )  # fmt: skip
     return header, rows
+
+
+# The confirmatory run's tests, fixed before it ran (docs/system.md): set,
+# condition, reference, and tolerance (m, deg).
+CONFIRMATORY = ("far_confirmatory", "learned:1", "none", (0.01, 10.0))
+ALPHA = 0.05
+NO_HARM_PUSHES = 1.0  # a probe "does not hurt" if the CI's upper end is below
+
+
+def confirmatory_table(sets: dict[str, Conditions]) -> Table:
+    """Primary: success within the full budget, exact McNemar at ALPHA.
+    Secondary: the paired difference in pushes to reach the tolerance with
+    never-reaching episodes counted as NEVER, and its 95% t interval."""
+    header = [
+        "set", "condition", "reference", "position_tolerance_cm",
+        "yaw_tolerance_deg", "seeds", f"condition_success_within_{max(BUDGETS)}",
+        f"reference_success_within_{max(BUDGETS)}", "only_condition_succeeds",
+        "only_reference_succeeds", "mcnemar_p", "primary_significant",
+        "pushes_diff_mean_never_as_21", "pushes_diff_ci95_low",
+        "pushes_diff_ci95_high", "does_not_hurt",
+    ]  # fmt: skip
+    name, condition, reference, (position, yaw) = CONFIRMATORY
+    conditions = sets.get(name, {})
+    if condition not in conditions or reference not in conditions:
+        return header, []
+    a, b = paired_pushes(conditions, condition, reference, position, yaw)
+    only_condition = int(np.sum((a < NEVER) & (b == NEVER)))
+    only_reference = int(np.sum((b < NEVER) & (a == NEVER)))
+    p = mcnemar_p(only_condition, only_reference)
+    mean, low, high = mean_ci(a - b)
+    row = [
+        name, condition, reference, position * 100, yaw, len(a),
+        np.mean(a < NEVER), np.mean(b < NEVER), only_condition, only_reference,
+        p, p is not None and p < ALPHA, mean, low, high,
+        high is not None and high < NO_HARM_PUSHES,
+    ]  # fmt: skip
+    return header, [row]
 
 
 def estimation_table(sets: dict[str, Conditions]) -> Table:
@@ -378,13 +540,116 @@ def paired_estimation_table(sets: dict[str, Conditions]) -> Table:
     return header, rows
 
 
+def fixed_eta_costs(
+    conditions: Conditions, condition: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Per seed both `condition` and "true_eta" reach COMPARISON_TOLERANCE: the
+    range-normalized error of the fixed eta `condition` planned with, and its
+    extra pushes against "true_eta"."""
+    position, yaw = COMPARISON_TOLERANCE
+    a, b = paired_pushes(conditions, condition, "true_eta", position, yaw)
+    seeds = sorted(set(conditions[condition]) & set(conditions["true_eta"]))
+    errors = np.array([conditions[condition][s]["plan_eta_error"] for s in seeds])
+    both = (a < NEVER) & (b < NEVER)
+    return errors[both], (a - b)[both]
+
+
+def sensitivity_table(sets: dict[str, Conditions]) -> Table:
+    header = [
+        "set", "condition", "seeds_both_succeed", "eta_error_min",
+        "eta_error_median", "eta_error_max", "extra_pushes_vs_true_mean",
+        "extra_pushes_ci95_low", "extra_pushes_ci95_high", "paired_t_p",
+        "spearman_rho", "spearman_p",
+    ]  # fmt: skip
+    rows = []
+    for name, conditions in sets.items():
+        if "true_eta" not in conditions:
+            continue
+        for condition in FIXED_ETA_SOURCES:
+            if condition not in conditions:
+                continue
+            errors, extra = fixed_eta_costs(conditions, condition)
+            rho = stats.spearmanr(errors, extra) if len(errors) > 2 else None
+            rows.append(
+                [
+                    name, condition, len(errors), errors.min(), np.median(errors),
+                    errors.max(), *mean_ci(extra), paired_t_p(extra),
+                    rho.statistic if rho else None, rho.pvalue if rho else None,
+                ]
+            )  # fmt: skip
+    return header, rows
+
+
+def probe_estimation_table(sets: dict[str, Conditions]) -> Table:
+    header = [
+        "set", "condition", "after_pushes", "seeds", "error_mean",
+        "diff_vs_none_mean", "diff_ci95_low", "diff_ci95_high", "paired_t_p",
+    ]  # fmt: skip
+    rows = []
+    for name, conditions in sets.items():
+        none = conditions.get("none", {})
+        if not none or not all(r.get("estimation_errors") for r in none.values()):
+            continue
+        largest: dict[str, str] = {}
+        for condition in ordered(conditions):
+            parsed = prober_condition(condition)
+            if parsed is not None:
+                largest[parsed[0]] = condition
+        for condition in ["none", *largest.values()]:
+            seeds = sorted(set(conditions[condition]) & set(none))
+            for pushes in range(1, PROBE_ESTIMATION_PUSHES + 1):
+                own = np.array(
+                    [error_or_last(conditions[condition][s], pushes) for s in seeds]
+                )
+                base = np.array([error_or_last(none[s], pushes) for s in seeds])
+                diff = own - base
+                comparison = (
+                    [None] * 4
+                    if condition == "none"
+                    else [*mean_ci(diff), paired_t_p(diff)]
+                )
+                rows.append(
+                    [name, condition, pushes, len(seeds), own.mean(), *comparison]
+                )
+    return header, rows
+
+
+def estimator_error_table(sets: dict[str, Conditions]) -> Table:
+    header = [
+        "set", "after_pushes", "seeds", "episodes_running", "error_median",
+        "error_p90", "grid_floor_median",
+    ]  # fmt: skip
+    rows = []
+    for name, conditions in sets.items():
+        records = [
+            r for r in conditions.get("none", {}).values() if r.get("estimation_errors")
+        ]
+        if not records:
+            continue
+        floor = float(np.median([grid_floor(r) for r in records]))
+        for pushes in range(1, ESTIMATION_PUSHES + 1):
+            errors = [error_or_last(r, pushes) for r in records]
+            running = sum(len(r["estimation_errors"]) >= pushes for r in records)
+            rows.append(
+                [
+                    name, pushes, len(errors), running, np.median(errors),
+                    np.percentile(errors, 90), floor,
+                ]
+            )  # fmt: skip
+    return header, rows
+
+
 TABLES: dict[str, Callable[[dict[str, Conditions]], Table]] = {
     "sets": sets_table,
     "success": success_table,
     "outcomes": outcomes_table,
     "paired_placement": paired_placement_table,
+    "confirmatory": confirmatory_table,
     "estimation": estimation_table,
     "paired_estimation": paired_estimation_table,
+    "sensitivity": sensitivity_table,
+    "probe_estimation": probe_estimation_table,
+    "estimator_error": estimator_error_table,
 }
 
 

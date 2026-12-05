@@ -1,0 +1,9 @@
+set,condition,seeds_both_succeed,eta_error_min,eta_error_median,eta_error_max,extra_pushes_vs_true_mean,extra_pushes_ci95_low,extra_pushes_ci95_high,paired_t_p,spearman_rho,spearman_p
+near,nominal_eta,29,0.2201,0.4473,0.6796,0,-0.2875,0.2875,1,0.1412,0.4651
+near,farthest_eta,29,0.9953,1.181,1.397,1.034,0.4551,1.614,0.001045,0.231,0.2279
+far,nominal_eta,30,0.2201,0.4494,0.6796,0.6333,0.2117,1.055,0.004586,0.5518,0.001572
+far,farthest_eta,28,0.9953,1.182,1.397,3.5,2.063,4.937,3.077e-05,0.05893,0.7658
+far_low_mu,nominal_eta,30,0.2879,0.5177,0.7756,0.1333,-0.2301,0.4967,0.4591,0.3865,0.03487
+far_low_mu,farthest_eta,30,1.049,1.279,1.513,2.6,1.532,3.668,2.686e-05,0.1864,0.3241
+far_high_mu,nominal_eta,29,0.2195,0.5024,0.7193,0.2759,-0.2415,0.7932,0.284,-0.08332,0.6674
+far_high_mu,farthest_eta,27,0.9817,1.241,1.442,2.63,1.537,3.722,3.857e-05,0.3481,0.07519

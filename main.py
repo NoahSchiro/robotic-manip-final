@@ -445,6 +445,14 @@ def parse_args() -> argparse.Namespace:
         "--headless", action="store_true", help="Run without visualization"
     )
     simulate_parser.add_argument(
+        "--record",
+        type=Path,
+        default=None,
+        help="save a standalone HTML replay of the run here, timed by simulation "
+        "time (pauses for planning and estimation are skipped); works with "
+        "--headless",
+    )
+    simulate_parser.add_argument(
         "--seed",
         type=int,
         default=None,

@@ -8,14 +8,18 @@
   "data/runs/placement/main/near"
  ],
  "outputs": [
+  "data/analysis/placement/confirmatory.csv",
   "data/analysis/placement/estimation.csv",
+  "data/analysis/placement/estimator_error.csv",
   "data/analysis/placement/outcomes.csv",
   "data/analysis/placement/paired_estimation.csv",
   "data/analysis/placement/paired_placement.csv",
+  "data/analysis/placement/probe_estimation.csv",
+  "data/analysis/placement/sensitivity.csv",
   "data/analysis/placement/sets.csv",
   "data/analysis/placement/success.csv"
  ],
- "commit": "ad59be084d08a26d500d170ba951b025d3e24578",
+ "commit": "786218cd695bbe87df3431cf289c03866f0cdde6",
  "dirty": true,
- "written": "2026-11-30T02:21:01+00:00"
+ "written": "2026-12-04T22:01:44+00:00"
 }

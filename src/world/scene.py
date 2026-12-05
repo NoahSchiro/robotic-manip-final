@@ -2,6 +2,8 @@
 diagram assembly, and the overlays drawn onto the running scene."""
 
 import time
+from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 from pydrake.all import (
@@ -35,6 +37,7 @@ _MESHCAT_VISUALIZER = "meshcat_visualizer"
 
 # Color of the ghost showing where the MPC predicts its push leaves the block.
 PREDICTION_COLOR = (0.95, 0.80, 0.15)
+PREDICTION_PATH = "prediction"
 
 
 class Sim:
@@ -42,16 +45,19 @@ class Sim:
     time_step: float
     headless: bool
 
-    def __init__(self, headless: bool, time_step: float) -> None:
-        """Set up the run's pacing and, unless headless, its Meshcat server."""
+    def __init__(self, headless: bool, time_step: float, record: bool = False) -> None:
+        """Set up the run's pacing and its Meshcat server: none when headless,
+        unless `record` needs one for a replay (then no browser is awaited)."""
         self.time_step = time_step
         self.headless = headless
         self.meshcat = None
-        if headless:
+        if headless and not record:
             return
         # StartMeshcat lives in pydrake's unannotated _geometry_extra.py,
         # so strict mypy sees the call as untyped.
         self.meshcat = StartMeshcat()  # type: ignore[no-untyped-call]
+        if headless:
+            return
         # Wait for connect, or timeout and run anyhow.
         deadline = time.time() + 10.0
         while time.time() < deadline and self.meshcat.GetNumActiveConnections() == 0:
@@ -135,6 +141,26 @@ def meshcat_visualizer(diagram: Diagram) -> MeshcatVisualizer:
     return visualizer
 
 
+def run_recorded[T](diagram: Diagram, record: bool, body: Callable[[], T]) -> T:
+    """Run `body`, recording `diagram`'s Meshcat frames when `record` is set.
+    Frames are keyed on simulation time, which stands still while the run
+    plans and estimates between pushes, so the replay skips those pauses."""
+    if not record:
+        return body()
+    visualizer = meshcat_visualizer(diagram)
+    visualizer.StartRecording()
+    result = body()
+    visualizer.PublishRecording()
+    return result
+
+
+def write_replay(meshcat: Meshcat, path: Path) -> None:
+    """Save `meshcat`'s scene and published recording as a standalone HTML
+    file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(meshcat.StaticHtml())
+
+
 def arm_reference(diagram: Diagram) -> TrajectorySource:
     """Get the arm's reference source of a diagram built with `q_ref`.
 
@@ -162,14 +188,24 @@ def show_ghost(
     X_WG: RigidTransform,
     prefix: str,
     color: tuple[float, float, float],
+    time_in_recording: float | None = None,
 ) -> None:
-    """Draw a translucent ghost of the block at `X_WG` under `prefix`."""
+    """Draw a translucent ghost of the block at `X_WG` under `prefix`.  The
+    parts are drawn once and the ghost is moved as a whole, so when Meshcat
+    is recording, `time_in_recording` (s of sim time) records each move; a
+    ghost first drawn mid-recording is hidden until then."""
     r, g, b = color
-    for i, (part, center) in enumerate(zip(obj.parts, obj.body_part_centers())):
-        sx, sy = part[:2]
-        path = f"{prefix}/{i}"
-        meshcat.SetObject(path, Box(sx, sy, obj.height), Rgba(r, g, b, 0.35))
-        meshcat.SetTransform(path, X_WG @ RigidTransform(center))
+    first = not meshcat.HasPath(f"{prefix}/0")
+    if first:
+        for i, (part, center) in enumerate(zip(obj.parts, obj.body_part_centers())):
+            sx, sy = part[:2]
+            path = f"{prefix}/{i}"
+            meshcat.SetObject(path, Box(sx, sy, obj.height), Rgba(r, g, b, 0.35))
+            meshcat.SetTransform(path, RigidTransform(center))
+        if time_in_recording is not None:
+            meshcat.SetProperty(prefix, "visible", False, 0.0)
+    meshcat.SetTransform(prefix, X_WG, time_in_recording)
+    meshcat.SetProperty(prefix, "visible", True, time_in_recording)
 
 
 def show_object_goal(meshcat: Meshcat, obj: Object) -> None:
@@ -177,9 +213,15 @@ def show_object_goal(meshcat: Meshcat, obj: Object) -> None:
     show_ghost(meshcat, obj, obj.x_wg(), "goal", obj.color)
 
 
-def show_prediction(meshcat: Meshcat, obj: Object, pose: np.ndarray) -> None:
+def show_prediction(
+    meshcat: Meshcat,
+    obj: Object,
+    pose: np.ndarray,
+    time_in_recording: float | None = None,
+) -> None:
     """Draw a translucent ghost of the block at planar `pose` (x, y, yaw),
-    where the MPC predicts its chosen push leaves it."""
+    where the MPC predicts its chosen push leaves it; `time_in_recording`
+    as in show_ghost."""
     x, y, yaw = pose
     X_WP = RigidTransform(RotationMatrix.MakeZRotation(yaw), np.array([x, y, 0.0]))
-    show_ghost(meshcat, obj, X_WP, "prediction", PREDICTION_COLOR)
+    show_ghost(meshcat, obj, X_WP, PREDICTION_PATH, PREDICTION_COLOR, time_in_recording)

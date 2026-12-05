@@ -10,7 +10,6 @@ frame unless noted; lengths in m, speeds in m/s, angles in rad, times in s.
 import argparse
 import json
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -30,7 +29,7 @@ from src.world.object import Object, Rod
 from src.world.observation import PushObservation, wrap_angle
 from src.world.push_space import PushSpace, make_push_space
 from src.world.recording import TruthSim, read_object_state, read_tip
-from src.world.scene import meshcat_visualizer
+from src.world.scene import run_recorded, write_replay
 
 BLOCK_START_XY = (0.55, 0.0)  # m, block start in the world frame
 TOP_MARGIN = 0.001  # m above the block top, where the tip counts as contact height
@@ -442,17 +441,6 @@ def start_sim(
     return obj, pusher, sim
 
 
-def run_recorded[T](sim: TruthSim, meshcat: Meshcat | None, body: Callable[[], T]) -> T:
-    """Run `body`, recording the sim's Meshcat frames when `meshcat` is given."""
-    if meshcat is None:
-        return body()
-    visualizer = meshcat_visualizer(sim.diagram)
-    visualizer.StartRecording()
-    result = body()
-    visualizer.PublishRecording()
-    return result
-
-
 def run_random(
     seed: int,
     pushes: int,
@@ -476,7 +464,7 @@ def run_random(
         )
         return outcome.reason
 
-    reason = run_recorded(sim, meshcat, body)
+    reason = run_recorded(sim.diagram, meshcat is not None, body)
     return {
         "seed": seed,
         "friction": friction,
@@ -508,7 +496,7 @@ def run_plan(plan: Plan, meshcat: Meshcat | None = None) -> dict[str, object]:
             state, sequence.select, budget=len(actions), on_push=on_push
         ).reason
 
-    reason = run_recorded(sim, meshcat, body)
+    reason = run_recorded(sim.diagram, meshcat is not None, body)
     entries = run.results + _skipped_entries(plan, actions, sequence, reason)
     return {
         "friction": plan.friction,
@@ -591,8 +579,7 @@ def main() -> None:
         )
     if meshcat is not None:
         assert args.html is not None
-        args.html.parent.mkdir(parents=True, exist_ok=True)
-        args.html.write_text(meshcat.StaticHtml())
+        write_replay(meshcat, args.html)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
