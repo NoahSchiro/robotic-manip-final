@@ -1,17 +1,15 @@
 """Motion diagnostics for truth-simulation pushes.
 
-Pushes come either from seeded random draws (--seed) or from a JSON plan of
-listed pushes (--plan), run one after another on one continuous truth sim.
-Each push is measured on the sim's state log and its PushObservation: transfer
-clearance, joint speed, tracking of the commanded push line, release clearance
-from the block, and block drift after the release.  World frame unless noted;
-lengths in m, speeds in m/s, angles in rad, times in s.
+Pushes come from seeded random draws (--seed) or a JSON plan (--plan), run in
+order on one continuous truth sim.  Each push is measured from the sim's state
+log and its PushObservation: transfer clearance, joint speed, tracking of the
+commanded push line, release clearance, and block drift after release.  World
+frame unless noted; lengths in m, speeds in m/s, angles in rad, times in s.
 """
 
 import argparse
 import json
 import time
-from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import NamedTuple
@@ -31,7 +29,7 @@ from src.world.object import Object, Rod
 from src.world.observation import PushObservation, wrap_angle
 from src.world.push_space import PushSpace, make_push_space
 from src.world.recording import TruthSim, read_object_state, read_tip
-from src.world.scene import meshcat_visualizer
+from src.world.scene import run_recorded, write_replay
 
 BLOCK_START_XY = (0.55, 0.0)  # m, block start in the world frame
 TOP_MARGIN = 0.001  # m above the block top, where the tip counts as contact height
@@ -424,14 +422,15 @@ def start_sim(
     rod: tuple[float, float],
     friction: float,
     yaw: float,
-    rng: np.random.Generator,
     meshcat: Meshcat | None,
 ) -> tuple[Object, Pusher, TruthSim]:
     """The block with its rod at `rod` (m), resting at BLOCK_START_XY with `yaw`
-    (rad), and a truth sim holding it.  `rng` seeds the block's random start and
-    goal, which this overrides."""
-    obj = Object(rng, rod=Rod(rod[0], rod[1], ROD_MASS), friction=friction)
-    obj.pose = (BLOCK_START_XY[0], BLOCK_START_XY[1], yaw)
+    (rad), and a truth sim holding it."""
+    obj = Object(
+        rod=Rod(rod[0], rod[1], ROD_MASS),
+        friction=friction,
+        pose=(BLOCK_START_XY[0], BLOCK_START_XY[1], yaw),
+    )
     pusher = Pusher()
     sim = TruthSim(
         obj,
@@ -442,17 +441,6 @@ def start_sim(
     return obj, pusher, sim
 
 
-def run_recorded[T](sim: TruthSim, meshcat: Meshcat | None, body: Callable[[], T]) -> T:
-    """Run `body`, recording the sim's Meshcat frames when `meshcat` is given."""
-    if meshcat is None:
-        return body()
-    visualizer = meshcat_visualizer(sim.diagram)
-    visualizer.StartRecording()
-    result = body()
-    visualizer.PublishRecording()
-    return result
-
-
 def run_random(
     seed: int,
     pushes: int,
@@ -461,9 +449,7 @@ def run_random(
     meshcat: Meshcat | None = None,
 ) -> dict[str, object]:
     """Diagnose `pushes` random reachable pushes drawn with `seed`."""
-    obj, pusher, sim = start_sim(
-        (0.0, 0.0), friction, yaw, np.random.default_rng(seed), meshcat
-    )
+    obj, pusher, sim = start_sim((0.0, 0.0), friction, yaw, meshcat)
     action_rng = np.random.default_rng(np.random.SeedSequence([seed, 1]))
     run = MotionRun(sim, obj, pusher)
     state = ProbingState(truth_sim=sim, obj=obj, belief=None)
@@ -478,7 +464,7 @@ def run_random(
         )
         return outcome.reason
 
-    reason = run_recorded(sim, meshcat, body)
+    reason = run_recorded(sim.diagram, meshcat is not None, body)
     return {
         "seed": seed,
         "friction": friction,
@@ -493,9 +479,7 @@ def run_plan(plan: Plan, meshcat: Meshcat | None = None) -> dict[str, object]:
     """Execute the plan's pushes in order and diagnose each one.  Pushes whose
     arm plan fails are reported with `ik_failed`; pushes not reached are reported
     with `not_run` and the stop reason."""
-    obj, pusher, sim = start_sim(
-        plan.rod, plan.friction, plan.yaw, np.random.default_rng(0), meshcat
-    )
+    obj, pusher, sim = start_sim(plan.rod, plan.friction, plan.yaw, meshcat)
     space = make_push_space(obj.parts, obj.height)
     actions = [spec_action(space, spec) for spec in plan.pushes]
     sequence = PlanSequence(actions)
@@ -512,7 +496,7 @@ def run_plan(plan: Plan, meshcat: Meshcat | None = None) -> dict[str, object]:
             state, sequence.select, budget=len(actions), on_push=on_push
         ).reason
 
-    reason = run_recorded(sim, meshcat, body)
+    reason = run_recorded(sim.diagram, meshcat is not None, body)
     entries = run.results + _skipped_entries(plan, actions, sequence, reason)
     return {
         "friction": plan.friction,
@@ -563,7 +547,7 @@ def main() -> None:
     )
     parser.add_argument("--yaw", type=float)
     parser.add_argument(
-        "--out", type=Path, default=paths.RESULTS / "motion" / "motion_diagnostic.json"
+        "--out", type=Path, default=paths.RUNS / "motion" / "motion_diagnostic.json"
     )
     parser.add_argument(
         "--html", type=Path, help="save a static Meshcat replay of the run here"
@@ -577,8 +561,7 @@ def main() -> None:
 
     meshcat = None
     if args.html is not None:
-        # StartMeshcat lives in pydrake's unannotated _geometry_extra.py,
-        # so strict mypy sees the call as untyped.
+        # pydrake's StartMeshcat is unannotated; strict mypy needs the ignore.
         meshcat = StartMeshcat()  # type: ignore[no-untyped-call]
     if args.plan is not None:
         plan = load_plan(args.plan)
@@ -596,8 +579,7 @@ def main() -> None:
         )
     if meshcat is not None:
         assert args.html is not None
-        args.html.parent.mkdir(parents=True, exist_ok=True)
-        args.html.write_text(meshcat.StaticHtml())
+        write_replay(meshcat, args.html)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))

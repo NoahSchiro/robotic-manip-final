@@ -1,0 +1,2 @@
+set,condition,reference,position_tolerance_cm,yaw_tolerance_deg,seeds,condition_success_within_20,reference_success_within_20,only_condition_succeeds,only_reference_succeeds,mcnemar_p,primary_significant,pushes_diff_mean_never_as_21,pushes_diff_ci95_low,pushes_diff_ci95_high,does_not_hurt
+far_confirmatory,learned:1,none,1,10,90,1,0.9889,1,0,1,False,0.8556,0.4199,1.291,False

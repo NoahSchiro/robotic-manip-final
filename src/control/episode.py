@@ -1,10 +1,8 @@
 """One placement episode: optional probing, then the one-push MPC toward the
 goal, on one live ProbingState and one push budget.
 
-With no probe pushes this is the no-probing baseline: the MPC plans with
-the MAP eta from the first push, and the estimator learns from the
-placement pushes themselves.  Probe pushes count against the episode's
-push budget, so probing has to earn back the pushes it spends.
+With no probe pushes this is the no-probing baseline: the MPC plans with the
+filter's MAP eta from the first push. Probe pushes count against the budget.
 """
 
 import time
@@ -26,6 +24,7 @@ from src.control.probing import (
 from src.estimation.belief_view import BeliefDashboard, show_belief
 from src.estimation.estimator import GridBayesFilter
 from src.estimation.params import Eta
+from src.experiment import TASKS, Task
 from src.world.action import Action
 from src.world.object import Object
 from src.world.observation import PushObservation
@@ -65,11 +64,14 @@ class EpisodeResult:
     planning_time: float  # s of wall time in MPC planning
     estimation_time: float  # s of wall time in estimator updates
     # (position m, absolute yaw rad) to the goal at the start and after each
-    # push, probes included: success within any smaller budget follows,
-    # since the one-push MPC never looks at the pushes left.
+    # push, probes included. Success under a smaller budget follows, since the
+    # one-push MPC ignores the budget.
     goal_errors: tuple[tuple[float, float], ...] = ()
     # The filter's MAP when probing ended (None without a filter).
     probe_map_eta: Eta | None = None
+    # The filter's MAP (mu, bx m, by m) after each push, probes included;
+    # empty without a filter.
+    map_etas: tuple[tuple[float, float, float], ...] = ()
 
 
 def push_line(number: int, label: str, obs: PushObservation, extra: str) -> str:
@@ -98,7 +100,7 @@ def goal_line(position_error: float, yaw_error: float) -> str:
 
 
 def _same_push(a: Action, b: Action) -> bool:
-    """Whether `a` and `b` command the same push: contact position, speed and time."""
+    """Whether `a` and `b` have the same contact position, speed and time."""
     return bool(
         np.array_equal(a.contact.position, b.contact.position)
         and a.velocity == b.velocity
@@ -109,12 +111,9 @@ def _same_push(a: Action, b: Action) -> bool:
 class MpcSelector:
     """Chooses placement pushes by MPC on the shared probing state.
 
-    A decision is the span between two executed pushes, identified by
-    `state.pushes`.  Each decision is planned once and its ranked candidates are
-    kept, so re-selections after an arm-plan failure only scan them again.  The
-    latest decision's planning time, pre-push cost and chosen candidate are kept
-    as attributes for reporting; `on_choose` runs when a candidate is chosen,
-    before its arm plan and push.
+    A decision spans two executed pushes, keyed by `state.pushes`. It is planned
+    once; re-selections after an arm-plan failure rescan its ranked candidates.
+    `on_choose` runs before the chosen push's arm plan.
     """
 
     def __init__(
@@ -140,6 +139,8 @@ class MpcSelector:
             return "at goal"
         if self._decision_pushes != state.pushes:
             self._plan(state)
+        if not self._candidates:
+            return "unreachable"
         improving = [c for c in self._candidates if c.cost < self.cost_before]
         if not improving:
             return "stuck"
@@ -155,6 +156,7 @@ class MpcSelector:
     def _plan(self, state: ProbingState) -> None:
         print(
             f"planning push {state.pushes + 1} over "
+            f"{len(self.controller.reachable(state.obj.pose))} reachable of "
             f"{len(self.controller.actions)} candidates...",
             flush=True,
         )
@@ -185,7 +187,10 @@ def report_push(
     lines = [push_line(state.pushes, label, record.observation, extra)]
     if state.belief is not None:
         lines.append(belief_line(state.belief, record.update_seconds))
-        show_belief(state.pushes, state.belief, state.obj, meshcat, dashboard)
+        show_belief(
+            state.pushes, state.belief, state.obj, meshcat, dashboard,
+            state.truth_sim.context.get_time(),
+        )  # fmt: skip
     lines.append(goal_line(*goal_error(state.obj.pose, state.obj.goal)))
     print("\n".join(lines))
 
@@ -202,6 +207,7 @@ def run_episode(
     probe_pushes: int,
     max_pushes: int,
     tolerance: GoalTolerance,
+    task: Task = TASKS["near"],
 ) -> EpisodeResult:
     """Push `obj` from its current pose toward its goal in `truth_sim`, which
     must hold the block where `obj.pose` says, moving `obj.pose` along.  The
@@ -209,17 +215,25 @@ def run_episode(
     `controller`, which asks `plan_eta` for its eta before each plan.
     Both phases run on one ProbingState and share the `max_pushes` budget.
     `belief` (None skips estimation) is updated after every push and drawn
-    in `meshcat` and `dashboard` when they're open."""
+    in `meshcat` and `dashboard` when they're open.  The episode stops
+    "out_of_bounds" when the block leaves `task`'s bounds."""
     if meshcat is not None:
         show_object_goal(meshcat, obj)
-    if belief is not None:
-        show_belief(0, belief, obj, meshcat, dashboard)
     started = truth_sim.context.get_time()
-    state = ProbingState(truth_sim=truth_sim, obj=obj, belief=belief)
+    if belief is not None:
+        show_belief(0, belief, obj, meshcat, dashboard, started)
+    state = ProbingState(truth_sim=truth_sim, obj=obj, belief=belief, task=task)
     goal_errors = [goal_error(obj.pose, obj.goal)]
+    map_etas: list[tuple[float, float, float]] = []
+
+    def record_map() -> None:
+        if belief is not None:
+            mu, bx, by = belief.map_eta().as_array()
+            map_etas.append((float(mu), float(bx), float(by)))
 
     def report_probe(current: ProbingState, record: PushRecord) -> None:
         goal_errors.append(goal_error(current.obj.pose, current.obj.goal))
+        record_map()
         report_push(current, record, "probe", "", meshcat, dashboard)
 
     probe_outcome = run_probing(
@@ -231,12 +245,16 @@ def run_episode(
 
     def show_choice(current: ProbingState, candidate: Candidate) -> None:
         if meshcat is not None:
-            show_prediction(meshcat, current.obj, candidate.predicted)
+            show_prediction(
+                meshcat, current.obj, candidate.predicted,
+                current.truth_sim.context.get_time(),
+            )  # fmt: skip
 
     selector = MpcSelector(controller, plan_eta, tolerance, on_choose=show_choice)
 
     def report_mpc(current: ProbingState, record: PushRecord) -> None:
         goal_errors.append(goal_error(current.obj.pose, current.obj.goal))
+        record_map()
         chosen = selector.chosen
         assert chosen is not None, "a placement push has a chosen candidate"
         report_push(
@@ -275,4 +293,5 @@ def run_episode(
         ),
         goal_errors=tuple(goal_errors),
         probe_map_eta=probe_map_eta,
+        map_etas=tuple(map_etas),
     )

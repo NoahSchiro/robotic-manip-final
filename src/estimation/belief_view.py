@@ -1,12 +1,9 @@
-"""Live views of the estimator's belief, for watching it work in --estimate
-or an MPC episode.
+"""Live views of the estimator's belief, refreshed after every push.
 
-Two views, both refreshed after every push:
-- in Meshcat, the belief over the rod's position drawn onto the block's top
-  face, next to the red marker that shows where the rod truly is;
-- a matplotlib window charting the belief over the rod's position and over
-  friction, with the entropy, the most likely hypothesis's probability and
-  the MAP's error over the pushes so far.
+- Meshcat: the belief over the rod's position drawn onto the block's top
+  face, beside the red marker at the true rod position.
+- matplotlib: the belief over the rod's position and over friction, with
+  the entropy, the MAP's probability and the MAP's error per push.
 """
 
 from collections.abc import Sequence
@@ -22,12 +19,17 @@ from src.estimation.params import Eta
 from src.world.geometry import SurfacePart, boundary_edges
 from src.world.object import Object
 
-# A grid position holding all the probability gets a disc this big, smaller
-# than the true rod's marker so a ring of the marker shows around it.
+# Disc radius (m) for a grid position holding all the probability; smaller
+# than the true rod's marker, so a ring of the marker shows around it.
 _DISC_MAX_RADIUS = 0.006
 _DISC_MIN_RADIUS = 0.001
 _DISC_THICKNESS = 0.0005
 _DISC_RGBA = Rgba(1.0, 0.85, 0.1, 0.9)
+# Disc sizes, from _DISC_MIN_RADIUS to _DISC_MAX_RADIUS: each grid position
+# has one disc per size, and a belief update shows the one nearest its
+# probability.  Visibility can be recorded into a Meshcat replay; resizing
+# a disc cannot.
+_DISC_LEVELS = 8
 
 
 def rod_marginal(
@@ -58,18 +60,35 @@ def grid_steps(grid: Sequence[Eta]) -> np.ndarray:
     return np.array([step.min() if step.size else np.inf for step in steps])
 
 
-def show_rod_belief(meshcat: Meshcat, obj: Object, belief: GridBayesFilter) -> None:
+def rod_belief_path(obj: Object) -> str:
+    """The Meshcat path of `obj`'s rod-belief discs: a child of the
+    visualizer's path for the block's body, so the discs move with it."""
+    return f"visualizer/{obj.name}/{obj.body_box}/rod_belief"
+
+
+def show_rod_belief(
+    meshcat: Meshcat,
+    obj: Object,
+    belief: GridBayesFilter,
+    time_in_recording: float | None = None,
+) -> None:
     """Draw the belief over the rod's position on `obj`'s top face: a yellow
     disc at each grid position, its area proportional to the probability
-    there.  The discs ride with the block as it is pushed."""
+    there.  The discs ride with the block as it is pushed.  When Meshcat is
+    recording, `time_in_recording` (s of sim time) records the update."""
     positions, probs = rod_marginal(belief.grid, belief.probs)
-    # Children of the visualizer's path for the block's body move with it.
-    path = f"visualizer/{obj.name}/{obj.body_box}/rod_belief"
+    path = rod_belief_path(obj)
     z = obj.height + obj.rod_marker_thickness + _DISC_THICKNESS / 2
+    radii = np.linspace(_DISC_MIN_RADIUS, _DISC_MAX_RADIUS, _DISC_LEVELS)
     for i, ((bx, by), p) in enumerate(zip(positions, probs)):
         radius = max(_DISC_MIN_RADIUS, _DISC_MAX_RADIUS * np.sqrt(p))
-        meshcat.SetObject(f"{path}/{i}", Cylinder(radius, _DISC_THICKNESS), _DISC_RGBA)
-        meshcat.SetTransform(f"{path}/{i}", RigidTransform(np.array([bx, by, z])))
+        shown = int(np.argmin(np.abs(radii - radius)))
+        for level, r in enumerate(radii):
+            disc = f"{path}/{i}/{level}"
+            if not meshcat.HasPath(disc):
+                meshcat.SetObject(disc, Cylinder(r, _DISC_THICKNESS), _DISC_RGBA)
+                meshcat.SetTransform(disc, RigidTransform(np.array([bx, by, z])))
+            meshcat.SetProperty(disc, "visible", level == shown, time_in_recording)
 
 
 class BeliefDashboard:
@@ -160,8 +179,8 @@ class BeliefDashboard:
         ax.set_xlabel("rod x (cm, body frame)")
         ax.set_ylabel("rod y (cm, body frame)")
         ax.set_title(title, fontsize=10)
-        # The T leaves its upper right corner empty.  Fixed legend marker sizes
-        # keep a large belief disc from swelling the legend.
+        # The T leaves the upper right corner empty for the legend.  Fixed
+        # legend marker sizes keep a large belief disc from swelling it.
         legend = ax.legend(loc="upper right", fontsize=8)
         for handle in legend.legend_handles:
             if isinstance(handle, PathCollection):
@@ -241,10 +260,11 @@ def show_belief(
     obj: Object,
     meshcat: Meshcat | None,
     dashboard: BeliefDashboard | None,
+    time_in_recording: float | None = None,
 ) -> None:
     """Draw `belief`, the belief after `push` pushes, in whichever views are
-    open."""
+    open; `time_in_recording` (s of sim time) records the Meshcat update."""
     if meshcat is not None:
-        show_rod_belief(meshcat, obj, belief)
+        show_rod_belief(meshcat, obj, belief, time_in_recording)
     if dashboard is not None:
         dashboard.update(push, belief)
